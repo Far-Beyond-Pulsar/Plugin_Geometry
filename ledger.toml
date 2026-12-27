@@ -1,0 +1,31 @@
+# The geometry plugin's rows of the SceneDB closure ledger (Pulsar-Native#1035):
+# its classes, GPU schemas, buffers, pass crates and call sites. A plugin owns
+# the rows of what it ships (Pulsar-Native#1606); `cargo test -p scene_inventory`
+# in a Pulsar-Native checkout recomputes every fact column, checks the human
+# columns, and fails on a missing, stale or misplaced row. The columns are
+# described in Pulsar-Native's crates/core/scene_inventory/ledger.toml.
+
+# ── Exposed component classes ───────────────────────────────────
+
+[[class]]
+name = "GeometryComponent"
+category = "Geometry"
+world_registered = true
+own_gpu_columns = false
+owner = "geometry_component::component"
+disposition = "keep: saves the shape as text and builds a generated part, rebuilt only when the shape or a setting changes; it publishes no GPU rows of its own"
+target_contract = "none: drawn and collided through the part's StaticMeshComponent and ColliderComponent"
+test = "plugins/installed/tests/geometry.rs"
+status = "verified"
+
+# ── Lifecycle call sites ────────────────────────────────────────
+
+[[site]]
+pattern = "property-edit"
+file = "plugins/vendor/geometry/editor/src/target.rs"
+count = 1
+owner = "plugins/vendor/geometry/editor/src/target.rs"
+disposition = "keep: the geometry tool's one write of the shape, through the scene's property edit so it undoes"
+target_contract = "none"
+test = "plugins/installed/tests/geometry.rs"
+status = "verified"

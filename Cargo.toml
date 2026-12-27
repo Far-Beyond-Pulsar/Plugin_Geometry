@@ -1,0 +1,35 @@
+[package]
+name = "geometry_plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Geometry (`pulsar.geometry`): the plugin's root crate, the one place it registers everything it contributes"
+autoexamples = false
+
+[features]
+default = ["gpu"]
+# What draws the plugin's components. A dedicated server builds the plugin
+# without it.
+gpu = ["geometry_component/gpu", "engine_backend/render"]
+dll = ["editor", "dep:plugin_editor_api", "plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
+editor = ["gpu", "dep:geometry_editor", "dep:ui_level_editor", "dep:plugin_manager"]
+
+[dependencies]
+plugin_editor_api = { workspace = true, optional = true }
+plugin_manager = { workspace = true, optional = true }
+pulsar_plugins = { workspace = true }
+geometry_component = { path = "component", default-features = false }
+geometry_editor = { workspace = true, optional = true }
+engine_backend = { path = "../../../crates/core/engine_backend", default-features = false }
+pulsar_world_registry = { workspace = true }
+ui_level_editor = { workspace = true, optional = true }
+
+[dev-dependencies]
+pulsar_scene_model = { workspace = true }
+pulsar_scenedb = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]

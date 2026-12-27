@@ -1,0 +1,24 @@
+# The `pulsar.geometry` plugin's descriptor. A project enables or disables it in
+# its Pulsar.toml (`[plugins]`); disabled, its kind is absent (see
+# crates/core/pulsar_plugins). Its root crate carries this file
+# (`pulsar_plugins::installed!`).
+id = "pulsar.geometry"
+name = "Geometry"
+description = "Level geometry: rooms, walls, stairs and openings built and textured in the level editor"
+enabled_by_default = true
+provides = [
+    { id = "pulsar.geometry.classes", kind = "class", members = ["GeometryComponent"], version = 1 },
+    { id = "pulsar.geometry.api", kind = "api", members = ["geometry_api", "geometry_kernel"], version = 1 },
+]
+requires = [
+    { id = "pulsar.meshes.classes" },
+    { id = "pulsar.meshes.api" },
+    { id = "pulsar.physics.classes", optional = true },
+    { id = "pulsar.physics.api", optional = true },
+    { id = "pulsar.splines.classes", optional = true },
+]
+
+# The plugin's root crate (the package in this directory): the one place it
+# registers everything it contributes. A game links it without its `editor`
+# feature; the editor links it with.
+root = "geometry_plugin"

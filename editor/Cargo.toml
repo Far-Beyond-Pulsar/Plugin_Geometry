@@ -1,0 +1,44 @@
+[package]
+name = "geometry_editor"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Geometry (pulsar.geometry): the editor crate -- the Geometry tool mode, its panel and the assistant's geometry tools, over the plugin's component crate."
+
+[lib]
+name = "geometry_editor"
+
+[dependencies]
+geometry_kernel = { workspace = true }
+geometry_api = { workspace = true }
+geometry_component = { workspace = true }
+# The character the player guides are measured against.
+physics_api = { workspace = true }
+ui_level_editor = { workspace = true }
+rust-i18n = { workspace = true }
+gpui-ce = { workspace = true }
+ui = { workspace = true }
+ui_common = { workspace = true }
+plugin_manager = { workspace = true }
+plugin_editor_api = { workspace = true, features = ["editor"] }
+glam = { workspace = true }
+pulsar_scenedb = { workspace = true }
+pulsar_scene_model = { workspace = true }
+pulsar_world_registry = { workspace = true }
+pulsar_findings = { workspace = true }
+engine_backend = { workspace = true }
+engine_fs = { workspace = true }
+engine_state = { workspace = true }
+meshes_component = { path = "../../meshes/component", default-features = false, features = ["gpu"] }
+helio-mesh-api = { workspace = true }
+tool_registry = { workspace = true }
+tool_registry_macros = { workspace = true }
+image = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+parking_lot = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

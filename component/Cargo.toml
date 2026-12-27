@@ -1,0 +1,35 @@
+[package]
+name = "geometry_component"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Geometry (pulsar.geometry): the Geometry component -- a saved level shape and the mesh and collider it builds in a generated part of its object."
+
+[lib]
+name = "geometry_component"
+
+[features]
+default = ["gpu"]
+gpu = ["meshes_component/gpu", "engine_backend/render"]
+
+[dependencies]
+geometry_kernel = { workspace = true }
+geometry_api = { workspace = true }
+# The mesh class the generated part carries (the meshes plugin's contracts).
+meshes_component = { path = "../../meshes/component", default-features = false }
+helio-mesh-api = { workspace = true }
+engine_class_derive = { workspace = true }
+pulsar_reflection = { workspace = true }
+pulsar_scenedb = { workspace = true }
+pulsar_scene_model = { workspace = true }
+pulsar_world_registry = { workspace = true }
+pulsar_component_lifecycle = { workspace = true }
+engine_backend = { path = "../../../../crates/core/engine_backend", default-features = false }
+glam = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+# The engine-class derive logs through it.
+tracing = { workspace = true }
+
+[lints]
+workspace = true
