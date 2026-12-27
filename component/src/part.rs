@@ -7,11 +7,11 @@ use meshes_component::components::{
 };
 use meshes_component::mesh_cache::{ImportedSurfaceMaterial, MeshSection};
 use pulsar_component_lifecycle::{ActorCx, SessionKind, WorldActor};
+use pulsar_scene_model::attachments::NewInstance;
 use pulsar_scene_model::level_instances::{InternalPart, parts_of};
 use pulsar_scene_model::world_ext::{SceneWorldExt, SpawnObject};
 use pulsar_scene_model::{ComponentOwner, Visibility};
 use pulsar_scenedb::{Entity, World};
-use pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{ComponentPayload, attach_component};
 
 use crate::mesh::{BuiltMesh, build_mesh};
@@ -83,12 +83,11 @@ fn mesh_component(mesh: &BuiltMesh, materials: &[MaterialEntry]) -> StaticMeshCo
 /// Replaces the part's mesh without touching the saved shape: what a drag
 /// shows while it lasts.
 pub fn show_mesh(world: &mut World, part: Entity, mesh: &BuiltMesh, materials: &[MaterialEntry]) {
-    let instances: Vec<Entity> = pulsar_scene_model::attachments::enabled_components::<
-        StaticMeshComponent,
-    >(world)
-    .filter(|(_, owner, _)| *owner == part)
-    .map(|(instance, _, _)| instance)
-    .collect();
+    let instances: Vec<Entity> =
+        pulsar_scene_model::attachments::enabled_components::<StaticMeshComponent>(world)
+            .filter(|(_, owner, _)| *owner == part)
+            .map(|(instance, _, _)| instance)
+            .collect();
     let value = mesh_component(mesh, materials);
     for instance in instances {
         if let Some(mut slot) = world.get_mut::<StaticMeshComponent>(instance) {
@@ -109,12 +108,11 @@ const SECTION_REACH: f32 = 100_000.0;
 /// of its drawing, or draws all of it again (`None`). Never saved: the part is
 /// generated.
 pub fn set_section(world: &mut World, part: Entity, above: Option<f32>) {
-    let instances: Vec<Entity> = pulsar_scene_model::attachments::enabled_components::<
-        StaticMeshComponent,
-    >(world)
-    .filter(|(_, owner, _)| *owner == part)
-    .map(|(instance, _, _)| instance)
-    .collect();
+    let instances: Vec<Entity> =
+        pulsar_scene_model::attachments::enabled_components::<StaticMeshComponent>(world)
+            .filter(|(_, owner, _)| *owner == part)
+            .map(|(instance, _, _)| instance)
+            .collect();
     for instance in instances {
         let Some(mut mesh) = world.get_mut::<StaticMeshComponent>(instance) else {
             continue;

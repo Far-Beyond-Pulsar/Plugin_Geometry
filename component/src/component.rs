@@ -110,7 +110,10 @@ impl GeometryComponent {
 }
 
 /// The saved shape of the component on `entity`.
-fn shape_on(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Result<Shape, String> {
+fn shape_on(
+    world: &pulsar_scenedb::World,
+    entity: pulsar_scenedb::Entity,
+) -> Result<Shape, String> {
     world
         .get::<GeometryComponent>(entity)
         .ok_or("the object has no geometry")?

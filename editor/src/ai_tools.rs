@@ -108,7 +108,11 @@ pub fn level_editor_create_geometry(
 ///   {"Hollow":{"thickness":0.2}} or
 ///   {"Opening":{"corner":[..],"across":[..],"up":[..],"depth":1}}.
 #[tool(category = "level_editor")]
-pub fn level_editor_edit_geometry(ctx: &ToolContext, id: String, operation: Value) -> Result<Value> {
+pub fn level_editor_edit_geometry(
+    ctx: &ToolContext,
+    id: String,
+    operation: Value,
+) -> Result<Value> {
     let operation: Operation = serde_json::from_value(operation)?;
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();

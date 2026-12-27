@@ -41,7 +41,11 @@ fn rotation_of(t: &TransformValue) -> DQuat {
 /// nothing selected for it to move.
 fn wanted(state: &LevelEditorState) -> Option<(Entity, TransformValue)> {
     let tool = state.geometry();
-    if state.play.pie.active || tool.tool != Tool::Select || tool.element == Element::Object || tool.drag.is_some() {
+    if state.play.pie.active
+        || tool.tool != Tool::Select
+        || tool.element == Element::Object
+        || tool.drag.is_some()
+    {
         return None;
     }
     let mut sum = DVec3::ZERO;
@@ -161,8 +165,7 @@ fn operation(
     let offset = ((moved - pivot) * fraction).as_vec3().to_array();
     let object = target.matrix.to_scale_rotation_translation().1;
     let turn = DQuat::IDENTITY.slerp(object.inverse() * rotation_of(now), fraction);
-    let scale: [f32; 3] =
-        std::array::from_fn(|i| 1.0 + (now.scale[i] - 1.0) * fraction as f32);
+    let scale: [f32; 3] = std::array::from_fn(|i| 1.0 + (now.scale[i] - 1.0) * fraction as f32);
     let turned = turn.angle_between(DQuat::IDENTITY) > 1e-4;
     let scaled = now.scale.iter().any(|s| (s - 1.0).abs() > 1e-5);
     if turned || scaled {

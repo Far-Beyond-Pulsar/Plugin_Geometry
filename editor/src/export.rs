@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use glam::{DVec3, Vec3};
 use geometry_component::{GeometryCollision, build_mesh};
+use glam::{DVec3, Vec3};
 use helio_mesh_api::MeshUpload;
 use meshes_component::mesh_cache::{
     MeshAssetSettings, MeshAssetUpload, MeshLocalBounds, MeshMaterialSlot, MeshSection,
@@ -121,7 +121,12 @@ fn merged(targets: &[&Target], origin: DVec3) -> MeshAssetUpload {
                 t[3],
             ));
         }
-        charts.extend(charts_of(&vertices, base, &mesh.indices, &mesh.triangle_faces));
+        charts.extend(charts_of(
+            &vertices,
+            base,
+            &mesh.indices,
+            &mesh.triangle_faces,
+        ));
         for &(slot, first, count) in &mesh.sections {
             let material = materials
                 .get(slot as usize)
@@ -173,7 +178,12 @@ fn write(name: &str, asset: &MeshAssetUpload) -> Result<PathBuf, String> {
 
 fn finish(state: &mut LevelEditorState, result: Result<usize, String>) {
     state.geometry_mut().message = Some(match result {
-        Ok(count) => t!("Geometry.Message.MeshesWritten", count = count, folder = FOLDER).to_string(),
+        Ok(count) => t!(
+            "Geometry.Message.MeshesWritten",
+            count = count,
+            folder = FOLDER
+        )
+        .to_string(),
         Err(error) => error,
     });
 }

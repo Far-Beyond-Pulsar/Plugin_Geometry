@@ -4,15 +4,15 @@
 use engine_backend::subsystems::render::helio_renderer::SceneInteraction;
 use std::sync::Arc;
 
-use glam::{DMat3, DVec2, DVec3};
 use geometry_component::GeometryComponent;
 use geometry_kernel::{Opening, Operation, Placement, Primitive, Shape, cut_opening, steps_for};
+use glam::{DMat3, DVec2, DVec3};
 use gpui::{AppContext as _, MouseButton};
 use rust_i18n::t;
 use ui_level_editor::{
-    EditorCommand, ModeLayout, ModePanelContext, PointerKind, StatusReadout, ToolMenuItem,
-    ToolMode, ToolModeContext, ToolModeId, ToolOverlay, ToolPointerEvent, ToolPointerResult,
-    LevelEditorState,
+    EditorCommand, LevelEditorState, ModeLayout, ModePanelContext, PointerKind, StatusReadout,
+    ToolMenuItem, ToolMode, ToolModeContext, ToolModeId, ToolOverlay, ToolPointerEvent,
+    ToolPointerResult,
 };
 
 use crate::commands::{self, Command};
@@ -61,8 +61,8 @@ impl GeometryMode {
         event: &ToolPointerEvent,
         ctx: &mut ToolModeContext,
     ) -> ToolPointerResult {
-        let busy = ctx.state.geometry().drag.is_some()
-            || !ctx.state.geometry().draft.points.is_empty();
+        let busy =
+            ctx.state.geometry().drag.is_some() || !ctx.state.geometry().draft.points.is_empty();
         match event.kind {
             PointerKind::Down => {
                 if event.button != Some(MouseButton::Left) || event.holding_mods.platform {
@@ -179,11 +179,7 @@ impl GeometryMode {
                     };
                     ctx.state.geometry_mut().draft = Draft {
                         points,
-                        face: Some((
-                            all[hit.target].id.clone(),
-                            hit.face,
-                            hit.normal.to_array(),
-                        )),
+                        face: Some((all[hit.target].id.clone(), hit.face, hit.normal.to_array())),
                         ..Draft::default()
                     };
                 }
@@ -224,10 +220,7 @@ impl GeometryMode {
         let tool = ctx.state.geometry();
         let mods = event.holding_mods;
         // The gizmo's handles come before picking: the press goes on to it.
-        if crate::handle::takes_press(
-            tool.element,
-            SceneInteraction::handle_under_pointer(),
-        ) {
+        if crate::handle::takes_press(tool.element, SceneInteraction::handle_under_pointer()) {
             // Someone else holding the object is warned of first.
             let chosen = ctx.state.scene.selected_objects();
             if crate::shared::hold_back(ctx.state, &chosen) {
@@ -243,7 +236,14 @@ impl GeometryMode {
             if mods.alt
                 && let Some(hit) = pick::face(&selected, view.eye, direction)
             {
-                self.begin_drag(ctx.state, DragKind::Copy, &selected, hit.point, hit.normal, pointer);
+                self.begin_drag(
+                    ctx.state,
+                    DragKind::Copy,
+                    &selected,
+                    hit.point,
+                    hit.normal,
+                    pointer,
+                );
                 return ToolPointerResult::Consumed;
             }
             return ToolPointerResult::PassThrough;
@@ -255,15 +255,15 @@ impl GeometryMode {
             selected
         };
         let hit = match tool.element {
-            Element::Vertex => pick::vertex(&candidates, view, pointer, REACH, tool.xray).map(
-                |(i, v, point)| {
+            Element::Vertex => {
+                pick::vertex(&candidates, view, pointer, REACH, tool.xray).map(|(i, v, point)| {
                     let mut elements = Elements::default();
                     elements.vertices.insert(v);
                     (i, elements, point, DVec3::Y)
-                },
-            ),
-            Element::Edge => pick::edge(&candidates, view, pointer, REACH, tool.xray).map(
-                |(i, e, t)| {
+                })
+            }
+            Element::Edge => {
+                pick::edge(&candidates, view, pointer, REACH, tool.xray).map(|(i, e, t)| {
                     let mut elements = Elements::default();
                     elements.edges.insert(e);
                     let shape = &candidates[i].shape;
@@ -271,8 +271,8 @@ impl GeometryMode {
                         .world_point(shape.vertices()[&e.0])
                         .lerp(candidates[i].world_point(shape.vertices()[&e.1]), t);
                     (i, elements, point, DVec3::Y)
-                },
-            ),
+                })
+            }
             _ => pick::face(&candidates, view.eye, direction).map(|hit| {
                 let mut elements = Elements::default();
                 elements.faces.insert(hit.face);
@@ -416,10 +416,7 @@ impl GeometryMode {
             }
             DragKind::Rotate => {
                 let degrees = (pointer.x - drag.start_pointer.x) as f32 * TURN_PER_PIXEL;
-                drag.angle = typed.map_or_else(
-                    || (degrees / 15.0).round() * 15.0,
-                    |v| v as f32,
-                );
+                drag.angle = typed.map_or_else(|| (degrees / 15.0).round() * 15.0, |v| v as f32);
             }
             DragKind::Scale => {
                 let factor = 1.0 + (pointer.x - drag.start_pointer.x) as f32 / 200.0;
@@ -440,12 +437,8 @@ impl GeometryMode {
         if tool.draft.raising {
             // The height follows the pointer on a vertical line at the base.
             if let Some(&last) = tool.draft.points.last() {
-                let t = pick::closest_on_line(
-                    view.eye,
-                    direction,
-                    DVec3::from_array(last),
-                    DVec3::Y,
-                );
+                let t =
+                    pick::closest_on_line(view.eye, direction, DVec3::from_array(last), DVec3::Y);
                 let height = snap(t, grid).max(grid.max(0.05) as f64) as f32;
                 ctx.state.geometry_mut().draft.height = height;
             }
@@ -470,7 +463,10 @@ impl GeometryMode {
         if dragging
             && draft.points.len() == 2
             && !(tool.tool == Tool::Opening && tool.preset.is_some())
-            && !matches!(tool.tool, Tool::Polygon | Tool::Clip | Tool::Measure | Tool::Cut)
+            && !matches!(
+                tool.tool,
+                Tool::Polygon | Tool::Clip | Tool::Measure | Tool::Cut
+            )
         {
             draft.points[1] = cursor;
         }
@@ -615,7 +611,10 @@ impl GeometryMode {
             return;
         }
         let n = points.len() as f64;
-        let centre = points.iter().fold(DVec3::ZERO, |s, &p| s + DVec3::from_array(p)) / n;
+        let centre = points
+            .iter()
+            .fold(DVec3::ZERO, |s, &p| s + DVec3::from_array(p))
+            / n;
         let base = DVec3::from_array(points[0]).y;
         let primitive = Primitive::Prism {
             points: points
@@ -646,7 +645,11 @@ impl GeometryMode {
             return;
         };
         state.geometry_mut().draft = Draft::default();
-        let (a, b, n) = (DVec3::from_array(*a), DVec3::from_array(*b), DVec3::from_array(normal));
+        let (a, b, n) = (
+            DVec3::from_array(*a),
+            DVec3::from_array(*b),
+            DVec3::from_array(normal),
+        );
         let b_y = b.y;
         // Seen from the front, `across x up` points at the viewer.
         let right = DVec3::Y.cross(n).normalize_or_zero();
@@ -811,7 +814,11 @@ impl GeometryMode {
         };
         match key {
             "enter" => {
-                state.geometry_mut().drag.iter_mut().for_each(|d| d.moved = true);
+                state
+                    .geometry_mut()
+                    .drag
+                    .iter_mut()
+                    .for_each(|d| d.moved = true);
                 self.end_drag(state);
                 return true;
             }
@@ -875,7 +882,11 @@ impl GeometryMode {
 }
 
 fn tool_has_faces(state: &LevelEditorState) -> bool {
-    state.geometry().selection.values().any(|e| !e.faces.is_empty())
+    state
+        .geometry()
+        .selection
+        .values()
+        .any(|e| !e.faces.is_empty())
 }
 
 /// Sets what a click selects, keeping what makes sense.
@@ -959,7 +970,8 @@ impl ToolMode for GeometryMode {
                 Tool::Cut => "Geometry.Hint.Cut",
                 Tool::Clip => "Geometry.Hint.Clip",
                 Tool::Measure => "Geometry.Hint.Measure",
-                Tool::Stairs | Tool::Ramp | Tool::Cylinder | Tool::Arch => "Geometry.Hint.Footprint",
+                Tool::Stairs | Tool::Ramp | Tool::Cylinder | Tool::Arch =>
+                    "Geometry.Hint.Footprint",
             })
             .to_string()
         });
@@ -1012,8 +1024,7 @@ impl ToolMode for GeometryMode {
             EditorCommand::Cancel => self.step_back(state),
             EditorCommand::Delete => {
                 let tool = state.geometry();
-                if tool.element == Element::Object
-                    || tool.selection.values().all(|e| e.is_empty())
+                if tool.element == Element::Object || tool.selection.values().all(|e| e.is_empty())
                 {
                     return false;
                 }

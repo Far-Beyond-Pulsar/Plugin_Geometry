@@ -4,14 +4,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use glam::{DMat4, DVec3};
 use geometry_api::MaterialEntry;
-use physics_api::body::{BodyType, RigidBody};
-use geometry_component::{GeometryCollision, GEOMETRY_CLASS_NAME, GeometryComponent, part_of};
+use geometry_component::{GEOMETRY_CLASS_NAME, GeometryCollision, GeometryComponent, part_of};
 use geometry_kernel::{FaceId, Operation, Primitive, Refusal, Shape, Warning, apply};
+use glam::{DMat4, DVec3};
+use parking_lot::Mutex;
+use physics_api::body::{BodyType, RigidBody};
 use pulsar_scene_model::hierarchy_transform::world_matrix_of;
 use pulsar_scene_model::world_ext::SceneWorldExt;
-use parking_lot::Mutex;
 use pulsar_scenedb::{Entity, World};
 use ui_level_editor::commands::{ComponentData, SceneCommand, TypedComponent, execute_command};
 use ui_level_editor::extend::add_object;
@@ -179,13 +179,12 @@ fn read(
 pub fn all(state: &LevelEditorState) -> Vec<Target> {
     let cut = state.geometry().cut_height();
     let world = state.scene.world();
-    let mut list: Vec<Target> =
-        pulsar_scene_model::attachments::enabled_components::<GeometryComponent>(&world)
-            .filter(|(_, owner, _)| world.is_shown(*owner))
-            .filter_map(|(instance, owner, component)| {
-                read(&world, owner, instance, component, cut)
-            })
-            .collect();
+    let mut list: Vec<Target> = pulsar_scene_model::attachments::enabled_components::<
+        GeometryComponent,
+    >(&world)
+    .filter(|(_, owner, _)| world.is_shown(*owner))
+    .filter_map(|(instance, owner, component)| read(&world, owner, instance, component, cut))
+    .collect();
     hide(&mut list, state);
     list.sort_by(|a, b| a.id.cmp(&b.id));
     list
@@ -271,7 +270,10 @@ pub fn write(state: &mut LevelEditorState, id: &str, component: GeometryComponen
 
 /// The component holding `shape`; a shape edited element by element is no
 /// longer the primitive it was made from.
-pub fn with_shape(component: &GeometryComponent, shape: &Shape) -> Result<GeometryComponent, String> {
+pub fn with_shape(
+    component: &GeometryComponent,
+    shape: &Shape,
+) -> Result<GeometryComponent, String> {
     let mut shape = shape.clone();
     crate::hotspots::keep_fitted(component, &mut shape);
     let mut next = component.clone();

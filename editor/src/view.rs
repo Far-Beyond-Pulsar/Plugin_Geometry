@@ -32,7 +32,10 @@ pub struct Sections {
 }
 
 fn parts(world: &World) -> Vec<(Entity, InternalPart)> {
-    world.query::<&InternalPart>().map(|(e, p)| (e, *p)).collect()
+    world
+        .query::<&InternalPart>()
+        .map(|(e, p)| (e, *p))
+        .collect()
 }
 
 /// The walls of `target` that stand between `eye` and the middle of the shape:
@@ -60,7 +63,9 @@ fn near_walls(target: &Target, shape: &Shape, eye: DVec3) -> BTreeSet<FaceId> {
                 .map(|v| target.world_point(shape.vertices()[v]))
                 .collect();
             let normal = (0..corners.len())
-                .map(|i| (corners[i] - corners[0]).cross(corners[(i + 1) % corners.len()] - corners[0]))
+                .map(|i| {
+                    (corners[i] - corners[0]).cross(corners[(i + 1) % corners.len()] - corners[0])
+                })
                 .sum::<DVec3>()
                 .normalize_or_zero();
             let middle = corners.iter().sum::<DVec3>() / corners.len() as f64;
@@ -80,7 +85,11 @@ fn draw(world: &mut World, part: Entity, target: &Target, hidden: &BTreeSet<Face
     let mesh = build_mesh(&target.shape, &materials, target.component.smoothing_angle);
     let shown = without_faces(&mesh, &materials, hidden);
     // A shape that would be left with nothing is drawn whole.
-    let shown = if shown.indices.is_empty() { &mesh } else { &shown };
+    let shown = if shown.indices.is_empty() {
+        &mesh
+    } else {
+        &shown
+    };
     show_mesh(world, part, shown, &materials);
 }
 
@@ -129,9 +138,9 @@ impl Sections {
             let Some(target) = targets.get(&of.instance) else {
                 continue;
             };
-            let hidden = Arc::new(eye.map_or_else(BTreeSet::new, |eye| {
-                near_walls(target, &target.shape, eye)
-            }));
+            let hidden = Arc::new(
+                eye.map_or_else(BTreeSet::new, |eye| near_walls(target, &target.shape, eye)),
+            );
             if !hidden.is_empty() {
                 walls.insert(of.instance, hidden.clone());
             }

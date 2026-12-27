@@ -214,7 +214,10 @@ pub fn extrude_profile(
     };
     let mut shape = Shape::new();
     let n = points.len();
-    let low: Vec<VertexId> = points.iter().map(|&p| shape.add_vertex(at(p, from))).collect();
+    let low: Vec<VertexId> = points
+        .iter()
+        .map(|&p| shape.add_vertex(at(p, from)))
+        .collect();
     let high: Vec<VertexId> = points
         .iter()
         .map(|&p| shape.add_vertex(at(p, from + length)))
@@ -253,13 +256,12 @@ pub fn sweep(profile: &[[f32; 2]], path: &[[f32; 3]], closed: bool) -> Result<Sh
         let tangent = (before.unwrap_or(DVec3::ZERO) + after.unwrap_or(DVec3::ZERO))
             .try_normalize()
             .ok_or(Reason::SelfTouching)?;
-        let side = tangent
-            .cross(DVec3::Y)
-            .try_normalize()
-            .unwrap_or(DVec3::X);
+        let side = tangent.cross(DVec3::Y).try_normalize().unwrap_or(DVec3::X);
         let up = side.cross(tangent);
         // Stretched at a corner so both straight runs keep the profile's width.
-        let bend = after.or(before).map_or(1.0, |d| d.dot(tangent).abs().max(0.5));
+        let bend = after
+            .or(before)
+            .map_or(1.0, |d| d.dot(tangent).abs().max(0.5));
         rings.push(
             profile
                 .iter()

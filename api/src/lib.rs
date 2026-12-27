@@ -153,8 +153,7 @@ pub fn out_of_date(
         .iter()
         .filter(|(id, face)| {
             face.fitted.is_some_and(|fitted| {
-                sheet_for(sheets, material_of(shape, **id, materials))
-                    .and_then(current)
+                sheet_for(sheets, material_of(shape, **id, materials)).and_then(current)
                     != Some(fitted.sheet)
             })
         })
@@ -253,7 +252,11 @@ mod tests {
 
     #[test]
     fn a_changed_sheet_is_seen_and_laid_again() {
-        let mut shape = kernel::Primitive::Block { size: [2.0, 2.0, 2.0] }.build().unwrap();
+        let mut shape = kernel::Primitive::Block {
+            size: [2.0, 2.0, 2.0],
+        }
+        .build()
+        .unwrap();
         let face = *shape.faces().keys().next().unwrap();
         let materials = [MaterialEntry::blockout(1)];
         let mut sheet = HotspotSheet {

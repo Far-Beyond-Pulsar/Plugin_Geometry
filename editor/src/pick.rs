@@ -1,8 +1,8 @@
 //! From the pointer to the level: the camera's ray, projection to pixels and
 //! what of a shape lies under the pointer.
 
-use glam::{DVec2, DVec3, Vec3};
 use geometry_kernel::{FaceId, VertexId};
+use glam::{DVec2, DVec3, Vec3};
 use ui_level_editor::{CameraFrame, ViewportFrame};
 
 use crate::target::Target;
@@ -82,7 +82,11 @@ pub fn ray_plane(origin: DVec3, direction: DVec3, point: DVec3, normal: DVec3) -
 /// How far along the line `point + axis * t` the ray comes closest.
 pub fn closest_on_line(origin: DVec3, direction: DVec3, point: DVec3, axis: DVec3) -> f64 {
     let w = point - origin;
-    let (a, b, c) = (axis.dot(axis), axis.dot(direction), direction.dot(direction));
+    let (a, b, c) = (
+        axis.dot(axis),
+        axis.dot(direction),
+        direction.dot(direction),
+    );
     let (d, e) = (axis.dot(w), direction.dot(w));
     let denom = a * c - b * b;
     if denom.abs() < 1e-9 {
@@ -217,7 +221,12 @@ pub fn edge(
                     && best.is_none_or(|x| near < x.0)
                     && (through || visible(targets, view, pa.lerp(pb, t)))
                 {
-                    best = Some((near, index, (a.min(b), a.max(b)), if a < b { t } else { 1.0 - t }));
+                    best = Some((
+                        near,
+                        index,
+                        (a.min(b), a.max(b)),
+                        if a < b { t } else { 1.0 - t },
+                    ));
                 }
             }
         }

@@ -3,9 +3,9 @@
 //! splines plugin's class contract; without that plugin there is nothing to
 //! sweep along.
 
-use glam::DVec3;
 use geometry_component::GeometryComponent;
 use geometry_kernel::{Shape, sweep};
+use glam::DVec3;
 use pulsar_world_registry::class_access::Class;
 use rust_i18n::t;
 use ui_level_editor::LevelEditorState;
@@ -66,7 +66,10 @@ fn spline_path(state: &LevelEditorState) -> Option<(Vec<DVec3>, bool)> {
         .iter()
         .filter_map(|p| serde_json::from_value(p.get("position")?.clone()).ok())
         .collect();
-    let closed = data.get("closed").and_then(|v| v.as_bool()).unwrap_or(false);
+    let closed = data
+        .get("closed")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let curved = data
         .get("algorithm")
         .is_none_or(|a| !a.to_string().to_ascii_lowercase().contains("linear"));
@@ -119,13 +122,7 @@ pub fn create(state: &mut LevelEditorState) {
                 ..GeometryComponent::default()
             };
             let at = path[0].to_array();
-            target::create(
-                state,
-                &t!("Geometry.Name.sweep"),
-                component,
-                at,
-                [0.0; 3],
-            );
+            target::create(state, &t!("Geometry.Name.sweep"), component, at, [0.0; 3]);
             Ok(())
         });
     state.geometry_mut().message = result.err();
@@ -137,7 +134,11 @@ mod tests {
 
     #[test]
     fn a_wall_follows_a_bent_path() {
-        let path = [DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0), DVec3::new(4.0, 0.0, 4.0)];
+        let path = [
+            DVec3::ZERO,
+            DVec3::new(4.0, 0.0, 0.0),
+            DVec3::new(4.0, 0.0, 4.0),
+        ];
         let shape = shape_along(&sample(&path, false, true), false, 0.2, 2.0).unwrap();
         assert!(shape.is_closed());
         assert!(shape.volume() > 2.0);

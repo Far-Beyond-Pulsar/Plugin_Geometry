@@ -90,7 +90,11 @@ fn forget_sheets() {
 /// Lays the faces kept fitted again where `shape` changed their size from what
 /// `component` holds.
 pub fn keep_fitted(component: &GeometryComponent, shape: &mut Shape) {
-    if !shape.faces().values().any(|f| f.fitted.is_some_and(|f| f.keep)) {
+    if !shape
+        .faces()
+        .values()
+        .any(|f| f.fitted.is_some_and(|f| f.keep))
+    {
         return;
     }
     let Ok(Some(old)) = component.load_shape() else {
@@ -122,8 +126,7 @@ pub fn refit_level(state: &mut LevelEditorState) -> Result<(), String> {
         }
     }
     crate::commands::write_components(state, "refit", writes, Vec::new());
-    state.geometry_mut().message =
-        Some(t!("Geometry.Message.Refitted", count = count).to_string());
+    state.geometry_mut().message = Some(t!("Geometry.Message.Refitted", count = count).to_string());
     Ok(())
 }
 
@@ -256,11 +259,15 @@ impl HotspotEditor {
         material.update(cx, |i, cx| i.set_value(sheet.material.clone(), window, cx));
         let _subscriptions = [&material, &name, &width, &height]
             .map(|field| {
-                cx.subscribe_in(field, window, |this: &mut Self, _, event: &InputEvent, _, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                        this.take_fields(cx);
-                    }
-                })
+                cx.subscribe_in(
+                    field,
+                    window,
+                    |this: &mut Self, _, event: &InputEvent, _, cx| {
+                        if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                            this.take_fields(cx);
+                        }
+                    },
+                )
             })
             .into();
         Self {
@@ -306,7 +313,9 @@ impl HotspotEditor {
 
     fn change(&mut self, edit: impl FnOnce(&mut HotspotSheet, usize), cx: &mut Context<Self>) {
         edit(&mut self.sheet, self.chosen);
-        self.chosen = self.chosen.min(self.sheet.atlas.spots.len().saturating_sub(1));
+        self.chosen = self
+            .chosen
+            .min(self.sheet.atlas.spots.len().saturating_sub(1));
         self.shown = None;
         self.dirty = true;
         cx.notify();
@@ -385,7 +394,7 @@ impl Render for HotspotEditor {
             .project
             .as_ref()
             .map(|root| root.join(&self.sheet.material))
-            .filter(|p| !self.sheet.material.is_empty() && p.is_file());
+            .filter(|p| !self.sheet.material.is_empty() && engine_fs::virtual_fs::is_file(p));
         let mut canvas = div()
             .relative()
             .size(px(512.))
@@ -425,7 +434,11 @@ impl Render for HotspotEditor {
             format!(
                 "{}: {}",
                 crate::text(format!("Geometry.Hotspot.{name}")),
-                if on { t!("Geometry.Yes") } else { t!("Geometry.No") }
+                if on {
+                    t!("Geometry.Yes")
+                } else {
+                    t!("Geometry.No")
+                }
             )
         };
         let spot = spot.unwrap_or_else(|| whole_sheet().atlas.spots[0].clone());
@@ -441,100 +454,103 @@ impl Render for HotspotEditor {
                     .clone()
                     .map(|e| div().text_color(theme.danger).child(e)),
             )
-            .child(field(t!("Geometry.Hotspot.Material").to_string(), &self.material))
+            .child(field(
+                t!("Geometry.Hotspot.Material").to_string(),
+                &self.material,
+            ))
             .child(
-                h_flex()
-                    .items_start()
-                    .gap_3()
-                    .child(canvas)
-                    .child(
-                        v_flex()
-                            .gap_2()
-                            .child(field(t!("Geometry.Hotspot.Name").to_string(), &self.name))
-                            .child(field(t!("Geometry.Hotspot.Width").to_string(), &self.width))
-                            .child(field(
-                                t!("Geometry.Hotspot.Height").to_string(),
-                                &self.height,
-                            ))
-                            .child(
-                                button("split-across", t!("Geometry.Hotspot.SplitAcross").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.change(|s, i| split_spot(s, i, true), cx)
-                                    })),
+                h_flex().items_start().gap_3().child(canvas).child(
+                    v_flex()
+                        .gap_2()
+                        .child(field(t!("Geometry.Hotspot.Name").to_string(), &self.name))
+                        .child(field(t!("Geometry.Hotspot.Width").to_string(), &self.width))
+                        .child(field(
+                            t!("Geometry.Hotspot.Height").to_string(),
+                            &self.height,
+                        ))
+                        .child(
+                            button(
+                                "split-across",
+                                t!("Geometry.Hotspot.SplitAcross").to_string(),
                             )
-                            .child(
-                                button("split-down", t!("Geometry.Hotspot.SplitDown").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.change(|s, i| split_spot(s, i, false), cx)
-                                    })),
-                            )
-                            .child(
-                                button("rotate", flag("Rotate", spot.rotate)).on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.change(
-                                            |s, i| {
-                                                if let Some(x) = s.atlas.spots.get_mut(i) {
-                                                    x.rotate = !x.rotate;
-                                                }
-                                            },
-                                            cx,
-                                        )
-                                    }),
-                                ),
-                            )
-                            .child(
-                                button("mirror", flag("Mirror", spot.mirror)).on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.change(
-                                            |s, i| {
-                                                if let Some(x) = s.atlas.spots.get_mut(i) {
-                                                    x.mirror = !x.mirror;
-                                                }
-                                            },
-                                            cx,
-                                        )
-                                    }),
-                                ),
-                            )
-                            .child(
-                                button(
-                                    "repeat",
-                                    format!("{}: {:?}", t!("Geometry.Hotspot.Repeat"), spot.repeat),
-                                )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.change(|s, i| split_spot(s, i, true), cx)
+                            })),
+                        )
+                        .child(
+                            button("split-down", t!("Geometry.Hotspot.SplitDown").to_string())
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    this.change(|s, i| split_spot(s, i, false), cx)
+                                })),
+                        )
+                        .child(
+                            button("rotate", flag("Rotate", spot.rotate)).on_click(cx.listener(
+                                |this, _, _, cx| {
                                     this.change(
                                         |s, i| {
                                             if let Some(x) = s.atlas.spots.get_mut(i) {
-                                                x.repeat = match x.repeat {
-                                                    Repeat::None => Repeat::U,
-                                                    Repeat::U => Repeat::V,
-                                                    Repeat::V => Repeat::None,
-                                                };
+                                                x.rotate = !x.rotate;
                                             }
                                         },
                                         cx,
                                     )
-                                })),
+                                },
+                            )),
+                        )
+                        .child(
+                            button("mirror", flag("Mirror", spot.mirror)).on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.change(
+                                        |s, i| {
+                                            if let Some(x) = s.atlas.spots.get_mut(i) {
+                                                x.mirror = !x.mirror;
+                                            }
+                                        },
+                                        cx,
+                                    )
+                                },
+                            )),
+                        )
+                        .child(
+                            button(
+                                "repeat",
+                                format!("{}: {:?}", t!("Geometry.Hotspot.Repeat"), spot.repeat),
                             )
-                            .child(
-                                button("remove", t!("Geometry.Hotspot.Remove").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.change(
-                                            |s, i| {
-                                                if s.atlas.spots.len() > 1 {
-                                                    s.atlas.spots.remove(i);
-                                                }
-                                            },
-                                            cx,
-                                        )
-                                    })),
-                            )
-                            .child(
-                                button("save", t!("Geometry.Hotspot.Save").to_string())
-                                    .primary()
-                                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.change(
+                                    |s, i| {
+                                        if let Some(x) = s.atlas.spots.get_mut(i) {
+                                            x.repeat = match x.repeat {
+                                                Repeat::None => Repeat::U,
+                                                Repeat::U => Repeat::V,
+                                                Repeat::V => Repeat::None,
+                                            };
+                                        }
+                                    },
+                                    cx,
+                                )
+                            })),
+                        )
+                        .child(
+                            button("remove", t!("Geometry.Hotspot.Remove").to_string()).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.change(
+                                        |s, i| {
+                                            if s.atlas.spots.len() > 1 {
+                                                s.atlas.spots.remove(i);
+                                            }
+                                        },
+                                        cx,
+                                    )
+                                }),
                             ),
-                    ),
+                        )
+                        .child(
+                            button("save", t!("Geometry.Hotspot.Save").to_string())
+                                .primary()
+                                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                        ),
+                ),
             )
     }
 }
@@ -596,17 +612,25 @@ impl BuiltinEditorProvider for HotspotEditorProvider {
 #[cfg(test)]
 mod tests {
     // Not the UI framework's attribute of the same name.
-    use core::prelude::v1::test;
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn splitting_keeps_the_sheet_covered() {
         let mut sheet = whole_sheet();
         split_spot(&mut sheet, 0, true);
         split_spot(&mut sheet, 0, false);
-        let area: f32 = sheet.atlas.spots.iter().map(|s| s.size[0] * s.size[1]).sum();
+        let area: f32 = sheet
+            .atlas
+            .spots
+            .iter()
+            .map(|s| s.size[0] * s.size[1])
+            .sum();
         assert_eq!(sheet.atlas.spots.len(), 3);
         assert!((area - 1.0).abs() < 1e-6);
-        assert_eq!(HotspotSheet::load(&sheet.save()).unwrap().atlas, sheet.atlas);
+        assert_eq!(
+            HotspotSheet::load(&sheet.save()).unwrap().atlas,
+            sheet.atlas
+        );
     }
 }
