@@ -385,7 +385,7 @@ impl Render for HotspotEditor {
             .project
             .as_ref()
             .map(|root| root.join(&self.sheet.material))
-            .filter(|p| !self.sheet.material.is_empty() && p.is_file());
+            .filter(|p| !self.sheet.material.is_empty() && engine_fs::virtual_fs::is_file(p));
         let mut canvas = div()
             .relative()
             .size(px(512.))
