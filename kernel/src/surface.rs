@@ -336,11 +336,13 @@ impl Atlas {
         let total: f64 = choices.iter().map(|c| self.spots[c.1].weight as f64).sum();
         let draw = mix((face.0 as u64) << 32 | seed as u64);
         let mut at = (draw >> 11) as f64 / (1u64 << 53) as f64 * total;
-        let &(_, index, turned) = choices.iter().find(|c| {
-            at -= self.spots[c.1].weight as f64;
-            at <= 0.0
-        })
-        .or_else(|| choices.last())?;
+        let &(_, index, turned) = choices
+            .iter()
+            .find(|c| {
+                at -= self.spots[c.1].weight as f64;
+                at <= 0.0
+            })
+            .or_else(|| choices.last())?;
         let spot = &self.spots[index];
         let (mut lo, mut hi) = (lo, hi);
         if turned {
@@ -349,7 +351,10 @@ impl Atlas {
             (lo, hi) = face_bounds(shape, face, &a)?;
         }
         let mut min = [spot.min[0] + spot.inset, spot.min[1] + spot.inset];
-        let mut size = [spot.size[0] - 2.0 * spot.inset, spot.size[1] - 2.0 * spot.inset];
+        let mut size = [
+            spot.size[0] - 2.0 * spot.inset,
+            spot.size[1] - 2.0 * spot.inset,
+        ];
         if spot.mirror && mix(draw) & 1 == 1 {
             min[0] += size[0];
             size[0] = -size[0];

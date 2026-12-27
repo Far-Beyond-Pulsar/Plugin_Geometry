@@ -43,9 +43,7 @@ pub fn build_mesh(shape: &Shape, materials: &[MaterialEntry], smoothing_angle: f
     // The kernel's texture coordinates are in metres; a slot's size says how
     // large one repeat is.
     for &(slot, first, count) in &mesh.sections {
-        let size = materials
-            .get(slot as usize)
-            .map_or([1.0, 1.0], |m| m.size);
+        let size = materials.get(slot as usize).map_or([1.0, 1.0], |m| m.size);
         let mut done = std::collections::HashSet::new();
         for &i in &mesh.indices[first as usize..(first + count) as usize] {
             if done.insert(i) {
@@ -158,7 +156,9 @@ fn smooth_normals(shape: &Shape, mesh: &mut BuiltMesh, angle: f32) {
             *sums.entry(*g).or_default() += face_normal.get(f).copied().unwrap_or_default();
         }
         for (f, g) in &group {
-            if let Some(sum) = sums.get(g).filter(|_| group.values().filter(|x| *x == g).count() > 1)
+            if let Some(sum) = sums
+                .get(g)
+                .filter(|_| group.values().filter(|x| *x == g).count() > 1)
             {
                 smoothed.insert((*f, p.map(f32::to_bits)), sum.normalize_or_zero());
             }

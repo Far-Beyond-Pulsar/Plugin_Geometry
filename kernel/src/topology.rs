@@ -120,9 +120,10 @@ pub(crate) fn faces_from_loops(
         .collect();
     for hole in holes {
         let p = flat(&hole)[0];
-        if let Some(face) = out.iter_mut().find(|f| {
-            polygon::inside(std::slice::from_ref(&flat(&f.outline)), p)
-        }) {
+        if let Some(face) = out
+            .iter_mut()
+            .find(|f| polygon::inside(std::slice::from_ref(&flat(&f.outline)), p))
+        {
             face.holes.push(hole);
         }
     }
@@ -246,7 +247,11 @@ pub(crate) fn connect(shape: &mut Shape, a: VertexId, b: VertexId) -> Result<Fac
     };
     if !face.holes.is_empty() {
         let plane = Plane::of(shape, &face).ok_or(Reason::FlatFace)?;
-        let ring: Vec<DVec2> = first.outline.iter().map(|&v| plane.flat(shape.at(v))).collect();
+        let ring: Vec<DVec2> = first
+            .outline
+            .iter()
+            .map(|&v| plane.flat(shape.at(v)))
+            .collect();
         for hole in &face.holes {
             let p = plane.flat(shape.at(hole[0]));
             if polygon::inside(std::slice::from_ref(&ring), p) {
@@ -322,7 +327,9 @@ pub fn edge_loop(shape: &Shape, edge: (VertexId, VertexId)) -> Vec<(VertexId, Ve
     let mut seen: BTreeSet<Edge> = [key(edge)].into();
     for (mut from, mut to) in [edge, (edge.1, edge.0)] {
         loop {
-            let Some(next_of) = around.get(&to) else { break };
+            let Some(next_of) = around.get(&to) else {
+                break;
+            };
             if next_of.len() != 4 {
                 break;
             }
@@ -524,8 +531,7 @@ pub(crate) fn merge_vertices(shape: &mut Shape, vertices: &[VertexId]) -> Result
             }
         }
         face.holes.retain(|h| h.len() >= 3);
-        let gone = face.outline.len() < 3
-            || Plane::of(shape, &shape.faces[&id].clone()).is_none();
+        let gone = face.outline.len() < 3 || Plane::of(shape, &shape.faces[&id].clone()).is_none();
         if gone {
             shape.faces.remove(&id);
         }
@@ -569,11 +575,7 @@ pub(crate) fn dissolve_vertices(shape: &mut Shape, vertices: &[VertexId]) -> Res
             .collect();
         let neighbours: BTreeSet<VertexId> = owners(shape)
             .keys()
-            .filter_map(|&(a, b)| {
-                (a == v)
-                    .then_some(b)
-                    .or_else(|| (b == v).then_some(a))
-            })
+            .filter_map(|&(a, b)| (a == v).then_some(b).or_else(|| (b == v).then_some(a)))
             .collect();
         if neighbours.len() > 2 {
             merge(shape, &around)?;
@@ -636,9 +638,7 @@ pub(crate) fn fill_hole(shape: &mut Shape, edges: &[Edge]) -> Result<(), Refusal
             || (0..n).any(|i| wanted.contains(&key((ring[i], ring[(i + 1) % n]))));
         if touches {
             let (a, b) = (ring[1], ring[0]);
-            let material = owners
-                .get(&(a, b))
-                .map_or(0, |f| shape.faces[f].material);
+            let material = owners.get(&(a, b)).map_or(0, |f| shape.faces[f].material);
             shape.add_face(Face::new(ring, material));
             filled += 1;
         }

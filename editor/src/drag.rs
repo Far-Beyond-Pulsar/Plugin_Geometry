@@ -2,9 +2,9 @@
 //! for the release, which is one undo step. An offset the shape refuses stops
 //! at the last one it takes.
 
-use glam::{DVec2, DVec3};
 use geometry_component::{build_mesh, show_mesh};
 use geometry_kernel::{FaceId, Operation, Shape, VertexId, apply};
+use glam::{DVec2, DVec3};
 use ui_level_editor::LevelEditorState;
 
 use crate::state::{Elements, GeometryStateExt as _, Manipulator};
@@ -133,9 +133,8 @@ pub fn preview_shape(
     soft_radius: Option<f32>,
 ) -> (Shape, Option<(String, Vec<FaceId>)>) {
     let shape = &dragged.target.shape;
-    let attempt = |fraction: f64| {
-        operation(drag, dragged, fraction, soft_radius).map(|op| apply(shape, &op))
-    };
+    let attempt =
+        |fraction: f64| operation(drag, dragged, fraction, soft_radius).map(|op| apply(shape, &op));
     match attempt(1.0) {
         None => ((**shape).clone(), None),
         Some(Ok(applied)) => (applied.shape, None),

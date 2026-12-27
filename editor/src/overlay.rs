@@ -1,10 +1,10 @@
 //! What the Geometry tool draws over the viewport: the selection's corners,
 //! edges and faces, what is being drawn, refused faces and the layout guides.
 
+use geometry_kernel::{FaceId, Shape};
 use glam::DVec3;
 use physics_api::character::CharacterController;
 use pulsar_scene_model::world_ext::SceneWorldExt as _;
-use geometry_kernel::{FaceId, Shape};
 use ui_level_editor::{
     LevelEditorState, OverlayDepth, OverlayLabel, OverlayLine, OverlayPoint, OverlayTriangle,
     ToolOverlay,
@@ -170,7 +170,13 @@ fn capsule(draw: &mut Draw, foot: DVec3, player: Player) {
     for y in [r, h - r] {
         let points: Vec<DVec3> = ring(y).collect();
         for i in 0..points.len() {
-            draw.line(points[i], points[(i + 1) % points.len()], GUIDE, 1.0, OverlayDepth::Tested);
+            draw.line(
+                points[i],
+                points[(i + 1) % points.len()],
+                GUIDE,
+                1.0,
+                OverlayDepth::Tested,
+            );
         }
     }
     for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
@@ -182,8 +188,20 @@ fn capsule(draw: &mut Draw, foot: DVec3, player: Player) {
             1.0,
             OverlayDepth::Tested,
         );
-        draw.line(foot + side + DVec3::Y * (h - r), foot + DVec3::Y * h, GUIDE, 1.0, OverlayDepth::Tested);
-        draw.line(foot + side + DVec3::Y * r, foot, GUIDE, 1.0, OverlayDepth::Tested);
+        draw.line(
+            foot + side + DVec3::Y * (h - r),
+            foot + DVec3::Y * h,
+            GUIDE,
+            1.0,
+            OverlayDepth::Tested,
+        );
+        draw.line(
+            foot + side + DVec3::Y * r,
+            foot,
+            GUIDE,
+            1.0,
+            OverlayDepth::Tested,
+        );
     }
 }
 
@@ -203,7 +221,11 @@ pub fn overlay(state: &LevelEditorState) -> ToolOverlay {
             .drag
             .as_ref()
             .and_then(|d| d.targets.iter().find(|t| t.target.id == target.id))
-            .or_else(|| tool.handle_preview.iter().find(|t| t.target.id == target.id))
+            .or_else(|| {
+                tool.handle_preview
+                    .iter()
+                    .find(|t| t.target.id == target.id)
+            })
             .map_or(&*target.shape, |t| &t.preview);
         let elements = tool.selection.get(&target.id).cloned().unwrap_or_default();
         let mut edges = std::collections::BTreeSet::new();
@@ -260,7 +282,13 @@ pub fn overlay(state: &LevelEditorState) -> ToolOverlay {
                 _ => format!("{distance:.2} m"),
             };
             draw.label(drag.start + drag.offset, text);
-            draw.line(drag.start, drag.start + drag.offset, OTHER, 1.0, OverlayDepth::OnTop);
+            draw.line(
+                drag.start,
+                drag.start + drag.offset,
+                OTHER,
+                1.0,
+                OverlayDepth::OnTop,
+            );
         }
         if drag.kind == crate::drag::DragKind::Copy {
             for t in &drag.targets {
@@ -315,7 +343,12 @@ pub fn overlay(state: &LevelEditorState) -> ToolOverlay {
 }
 
 fn draft(draw: &mut Draw, tool: &crate::state::GeometryTool) {
-    let points: Vec<DVec3> = tool.draft.points.iter().map(|&p| DVec3::from_array(p)).collect();
+    let points: Vec<DVec3> = tool
+        .draft
+        .points
+        .iter()
+        .map(|&p| DVec3::from_array(p))
+        .collect();
     let cursor = tool.draft.cursor.map(DVec3::from_array);
     for &p in &points {
         draw.point(p, DRAFT, 7.0, OverlayDepth::OnTop);
@@ -337,7 +370,13 @@ fn draft(draw: &mut Draw, tool: &crate::state::GeometryTool) {
                 }
                 let up = DVec3::Y * tool.draft.height as f64;
                 for i in 0..points.len() {
-                    draw.line(points[i] + up, points[(i + 1) % points.len()] + up, DRAFT, 2.0, on_top);
+                    draw.line(
+                        points[i] + up,
+                        points[(i + 1) % points.len()] + up,
+                        DRAFT,
+                        2.0,
+                        on_top,
+                    );
                     draw.line(points[i], points[i] + up, DRAFT, 1.0, on_top);
                 }
                 if let Some(&first) = points.first() {
@@ -349,7 +388,12 @@ fn draft(draw: &mut Draw, tool: &crate::state::GeometryTool) {
             let (Some(&a), Some(&b)) = (points.first(), points.get(1)) else {
                 return;
             };
-            let corners = [a, DVec3::new(b.x, a.y, a.z), DVec3::new(b.x, a.y, b.z), DVec3::new(a.x, a.y, b.z)];
+            let corners = [
+                a,
+                DVec3::new(b.x, a.y, a.z),
+                DVec3::new(b.x, a.y, b.z),
+                DVec3::new(a.x, a.y, b.z),
+            ];
             let up = DVec3::Y * tool.draft.height as f64;
             for i in 0..4 {
                 let j = (i + 1) % 4;

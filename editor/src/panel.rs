@@ -73,7 +73,13 @@ const SURFACE: [Command; 20] = [
 ];
 
 /// The numbers that matter to `tool` now.
-fn numbers_of(tool: Tool, selected: Selected, soft: bool, cut_away: bool, sweep: bool) -> Vec<&'static str> {
+fn numbers_of(
+    tool: Tool,
+    selected: Selected,
+    soft: bool,
+    cut_away: bool,
+    sweep: bool,
+) -> Vec<&'static str> {
     let mut keys = vec!["Grid"];
     match tool {
         Tool::Block | Tool::Polygon | Tool::Ramp => keys.push("Height"),
@@ -114,16 +120,52 @@ fn numbers_of(tool: Tool, selected: Selected, soft: bool, cut_away: bool, sweep:
 const NUMBERS: [(&str, Read, Write, f32, f32); 12] = [
     ("Grid", |n| n.grid, |n, v| n.grid = v, 0.0, 10.0),
     ("Height", |n| n.height, |n, v| n.height = v, 0.05, 100.0),
-    ("StepHeight", |n| n.step_height, |n, v| n.step_height = v, 0.02, 2.0),
-    ("Sides", |n| n.sides as f32, |n, v| n.sides = v as u32, 3.0, 128.0),
+    (
+        "StepHeight",
+        |n| n.step_height,
+        |n, v| n.step_height = v,
+        0.02,
+        2.0,
+    ),
+    (
+        "Sides",
+        |n| n.sides as f32,
+        |n, v| n.sides = v as u32,
+        3.0,
+        128.0,
+    ),
     ("Hollow", |n| n.hollow, |n, v| n.hollow = v, 0.01, 10.0),
     ("Inset", |n| n.inset, |n, v| n.inset = v, 0.01, 10.0),
     ("Bevel", |n| n.bevel, |n, v| n.bevel = v, 0.01, 10.0),
     ("Thicken", |n| n.thicken, |n, v| n.thicken = v, -10.0, 10.0),
-    ("Extrude", |n| n.extrude, |n, v| n.extrude = v, -100.0, 100.0),
-    ("SoftRadius", |n| n.soft_radius, |n, v| n.soft_radius = v, 0.1, 50.0),
-    ("SweepWidth", |n| n.sweep_width, |n, v| n.sweep_width = v, 0.02, 20.0),
-    ("CutHeight", |n| n.cut_height, |n, v| n.cut_height = v, 0.1, 100.0),
+    (
+        "Extrude",
+        |n| n.extrude,
+        |n, v| n.extrude = v,
+        -100.0,
+        100.0,
+    ),
+    (
+        "SoftRadius",
+        |n| n.soft_radius,
+        |n, v| n.soft_radius = v,
+        0.1,
+        50.0,
+    ),
+    (
+        "SweepWidth",
+        |n| n.sweep_width,
+        |n, v| n.sweep_width = v,
+        0.02,
+        20.0,
+    ),
+    (
+        "CutHeight",
+        |n| n.cut_height,
+        |n, v| n.cut_height = v,
+        0.1,
+        100.0,
+    ),
 ];
 
 pub(crate) struct GeometryPanel {
@@ -152,13 +194,17 @@ impl GeometryPanel {
             InputState::new(window, cx).placeholder(t!("Geometry.AllOperations").to_string())
         });
         let shared = state.clone();
-        let _search = cx.subscribe_in(&search, window, move |_, input, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::Change) {
-                let text = input.read(cx).text().to_string();
-                shared.write().geometry_mut().search = (!text.is_empty()).then_some(text);
-                cx.notify();
-            }
-        });
+        let _search = cx.subscribe_in(
+            &search,
+            window,
+            move |_, input, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = input.read(cx).text().to_string();
+                    shared.write().geometry_mut().search = (!text.is_empty()).then_some(text);
+                    cx.notify();
+                }
+            },
+        );
         Self {
             owner,
             state,
@@ -245,7 +291,8 @@ impl GeometryPanel {
         let entry = commands::entry_for(command)?;
         // A key the user can change is shown as it is bound now.
         let bound = crate::keys::shown(entry.id, cx);
-        let key = if bound.is_empty() && !crate::keys::SHORTCUTS.iter().any(|s| s.shows == entry.id) {
+        let key = if bound.is_empty() && !crate::keys::SHORTCUTS.iter().any(|s| s.shows == entry.id)
+        {
             entry.key.to_string()
         } else {
             bound
@@ -285,8 +332,10 @@ impl GeometryPanel {
                 input
             });
             let state = self.state.clone();
-            let subscription =
-                cx.subscribe_in(&input, window, move |_, input, event: &InputEvent, _, cx| {
+            let subscription = cx.subscribe_in(
+                &input,
+                window,
+                move |_, input, event: &InputEvent, _, cx| {
                     if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                         if let Ok(v) = input.read(cx).text().to_string().trim().parse::<f32>()
                             && v.is_finite()
@@ -295,7 +344,8 @@ impl GeometryPanel {
                         }
                         cx.notify();
                     }
-                });
+                },
+            );
             self.numbers.insert(key, (input, subscription));
         }
         let input = &self.numbers[key].0;
@@ -459,10 +509,14 @@ impl Render for GeometryPanel {
         });
 
         let toggles: Vec<_> = [
-            ("XRay", tool.xray, (|s: &mut LevelEditorState| {
-                let t = s.geometry_mut();
-                t.xray = !t.xray;
-            }) as fn(&mut LevelEditorState)),
+            (
+                "XRay",
+                tool.xray,
+                (|s: &mut LevelEditorState| {
+                    let t = s.geometry_mut();
+                    t.xray = !t.xray;
+                }) as fn(&mut LevelEditorState),
+            ),
             ("Guides", tool.guides, |s| {
                 let t = s.geometry_mut();
                 t.guides = !t.guides;
@@ -509,16 +563,18 @@ impl Render for GeometryPanel {
                     cx,
                 ));
             }
-            openings.push(self.button(
-                "preset-keep",
-                t!("Geometry.Preset.Keep").to_string(),
-                false,
-                tool.last_opening
-                    .is_none()
-                    .then(|| t!("Geometry.Preset.NoneCut").to_string()),
-                crate::presets::keep_last,
-                cx,
-            ));
+            openings.push(
+                self.button(
+                    "preset-keep",
+                    t!("Geometry.Preset.Keep").to_string(),
+                    false,
+                    tool.last_opening
+                        .is_none()
+                        .then(|| t!("Geometry.Preset.NoneCut").to_string()),
+                    crate::presets::keep_last,
+                    cx,
+                ),
+            );
         }
         let openings_row = (!openings.is_empty()).then(|| self.row("Openings", openings, cx));
 
@@ -533,9 +589,7 @@ impl Render for GeometryPanel {
         let (fitting, others): (Vec<_>, Vec<_>) = TABLE
             .iter()
             .filter(|e| !SURFACE.contains(&e.command))
-            .filter(|e| {
-                filter.is_empty() || commands::label(e.id).to_lowercase().contains(&filter)
-            })
+            .filter(|e| filter.is_empty() || commands::label(e.id).to_lowercase().contains(&filter))
             .partition(|e| selected.fits(e.needs));
         let fitting: Vec<_> = fitting
             .into_iter()
@@ -596,13 +650,10 @@ impl Render for GeometryPanel {
                 .child(fitted)
         });
 
-        let message = tool.message.clone().map(|m| {
-            div()
-                .p_2()
-                .text_sm()
-                .text_color(theme.danger)
-                .child(m)
-        });
+        let message = tool
+            .message
+            .clone()
+            .map(|m| div().p_2().text_sm().text_color(theme.danger).child(m));
         let shapes = self.shapes(cx);
         let owner = self.owner.clone();
         let exit = Button::new("geometry-done")

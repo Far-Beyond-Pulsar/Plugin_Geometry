@@ -56,9 +56,7 @@ mod tests {
         let rects: Vec<[f32; 4]> = sizes
             .iter()
             .zip(&packing.origins)
-            .map(|(s, o)| {
-                [o[0], o[1], o[0] + s[0], o[1] + s[1]].map(|v| v * packing.scale)
-            })
+            .map(|(s, o)| [o[0], o[1], o[0] + s[0], o[1] + s[1]].map(|v| v * packing.scale))
             .collect();
         for (i, a) in rects.iter().enumerate() {
             assert!(a[0] >= 0.0 && a[1] >= 0.0 && a[2] <= 1.0 && a[3] <= 1.0);

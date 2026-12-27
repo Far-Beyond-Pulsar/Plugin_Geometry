@@ -340,7 +340,9 @@ fn transform(
     for &v in &set {
         let p = shape.position(v).ok_or(Reason::Missing)?;
         let q = pivot + turn * ((p - pivot) * scale) + offset;
-        shape.vertices.insert(v, [q.x as f32, q.y as f32, q.z as f32]);
+        shape
+            .vertices
+            .insert(v, [q.x as f32, q.y as f32, q.z as f32]);
     }
     // A mirrored whole shape would be inside out.
     if set.len() == shape.vertices.len() && scale.x * scale.y * scale.z < 0.0 {
@@ -382,7 +384,9 @@ fn soft_move(
             continue;
         };
         let q = p + wide(offset) * weight;
-        shape.vertices.insert(v, [q.x as f32, q.y as f32, q.z as f32]);
+        shape
+            .vertices
+            .insert(v, [q.x as f32, q.y as f32, q.z as f32]);
     }
     Ok(())
 }

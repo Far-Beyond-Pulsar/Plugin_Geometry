@@ -148,13 +148,33 @@ pub const TABLE: &[Entry] = &[
     entry(Command::NudgeUp, "nudge_up", "", Needs::Faces),
     entry(Command::NudgeDown, "nudge_down", "", Needs::Faces),
     entry(Command::CopyAlignment, "copy_alignment", "", Needs::Faces),
-    entry(Command::ApplyAlignment, "apply_alignment", "shift+t", Needs::Faces),
-    entry(Command::ReplaceMaterial, "replace_material", "", Needs::Faces),
-    entry(Command::ApplyHotspot, "apply_hotspot", "alt+h", Needs::Faces),
+    entry(
+        Command::ApplyAlignment,
+        "apply_alignment",
+        "shift+t",
+        Needs::Faces,
+    ),
+    entry(
+        Command::ReplaceMaterial,
+        "replace_material",
+        "",
+        Needs::Faces,
+    ),
+    entry(
+        Command::ApplyHotspot,
+        "apply_hotspot",
+        "alt+h",
+        Needs::Faces,
+    ),
     entry(Command::ShuffleHotspot, "shuffle_hotspot", "", Needs::Faces),
     entry(Command::Refit, "refit", "", Needs::Nothing),
     entry(Command::ApplyScale, "apply_scale", "", Needs::Object),
-    entry(Command::ConvexCollision, "convex_collision", "", Needs::Object),
+    entry(
+        Command::ConvexCollision,
+        "convex_collision",
+        "",
+        Needs::Object,
+    ),
 ];
 
 pub fn entry_for(command: Command) -> Option<&'static Entry> {
@@ -250,19 +270,12 @@ pub fn run(state: &mut LevelEditorState, command: Command) {
 }
 
 /// The elements of one object, and the faces its refusal named.
-fn apply_to(
-    state: &mut LevelEditorState,
-    id: &str,
-    op: &Operation,
-) -> Result<(), String> {
+fn apply_to(state: &mut LevelEditorState, id: &str, op: &Operation) -> Result<(), String> {
     match target::edit(state, id, op) {
         Ok(()) => Ok(()),
         Err(refusal) => {
-            state.geometry_mut().faults = refusal
-                .faces
-                .iter()
-                .map(|&f| (id.to_string(), f))
-                .collect();
+            state.geometry_mut().faults =
+                refusal.faces.iter().map(|&f| (id.to_string(), f)).collect();
             Err(refusal.to_string())
         }
     }
@@ -390,11 +403,11 @@ fn apply_scale(state: &mut LevelEditorState) -> Result<(), String> {
             offset: [0.0; 3],
         };
         let shape = apply(&target.shape, &op).map_err(|e| e.to_string())?.shape;
-        writes.push((target.id.clone(), target::with_shape(&target.component, &shape)?));
-        scales.push((
-            target.id,
-            std::array::from_fn(|i| own[i] / shown[i] as f32),
+        writes.push((
+            target.id.clone(),
+            target::with_shape(&target.component, &shape)?,
         ));
+        scales.push((target.id, std::array::from_fn(|i| own[i] / shown[i] as f32)));
     }
     if writes.is_empty() {
         return Ok(());
@@ -605,8 +618,12 @@ pub fn prune_selection(state: &mut LevelEditorState) {
         let Some(target) = target::find(state, id) else {
             return false;
         };
-        let edges: std::collections::BTreeSet<_> =
-            target.shape.faces().values().flat_map(|f| f.edges()).collect();
+        let edges: std::collections::BTreeSet<_> = target
+            .shape
+            .faces()
+            .values()
+            .flat_map(|f| f.edges())
+            .collect();
         elements
             .faces
             .retain(|f| target.shape.faces().contains_key(f));
@@ -717,7 +734,13 @@ pub fn assign_material(state: &mut LevelEditorState, entry: &MaterialEntry) -> R
     if writes.is_empty() {
         return Err(t!("Geometry.Needs.Faces").to_string());
     }
-    write_all(state, &t!("Geometry.Command.material"), writes, Vec::new(), Vec::new());
+    write_all(
+        state,
+        &t!("Geometry.Command.material"),
+        writes,
+        Vec::new(),
+        Vec::new(),
+    );
     Ok(())
 }
 
@@ -762,7 +785,13 @@ fn replace_material(state: &mut LevelEditorState) -> Result<(), String> {
             })
         })
         .collect();
-    write_all(state, &t!("Geometry.Command.replace_material"), writes, Vec::new(), Vec::new());
+    write_all(
+        state,
+        &t!("Geometry.Command.replace_material"),
+        writes,
+        Vec::new(),
+        Vec::new(),
+    );
     Ok(())
 }
 

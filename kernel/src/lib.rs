@@ -13,8 +13,8 @@ mod mesh;
 mod opening;
 mod ops;
 mod polygon;
-mod save;
 mod primitives;
+mod save;
 mod shape;
 mod surface;
 mod topology;
@@ -25,14 +25,14 @@ pub use lightmap::{Packing, pack};
 pub use mesh::{CollisionMesh, RenderMesh, Section};
 pub use opening::{Opening, Placement, cut_opening};
 pub use ops::{Applied, Notice, Operation, apply};
+pub use primitives::{Primitive, extrude_profile, steps_for, sweep};
 pub use save::{LoadError, MAX_SAVED_BYTES, SaveError};
 pub use shape::{Alignment, Face, FaceId, Fitted, MAX_FACES, Shape, VertexId};
-pub use topology::{edge_loop, edge_ring, flat_group, grow, is_convex};
-pub use primitives::{Primitive, extrude_profile, steps_for, sweep};
 pub use surface::{
     Atlas, Hotspot, Repeat, align_to_world, face_bounds, fit, follow, justify, nudge, rotate_uv,
     scale_uv, wrap,
 };
+pub use topology::{edge_loop, edge_ring, flat_group, grow, is_convex};
 pub use validate::Warning;
 
 /// Distances below this (0.1 mm) count as touching. 32-bit positions are

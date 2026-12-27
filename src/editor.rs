@@ -6,8 +6,8 @@ use geometry_editor::{
     GeometryMode, ai_tools, applies_to, create, follow_selection, handle, hotspots, keys, target,
 };
 use ui_level_editor::extend::{
-    AiToolNamespace, CreateEntry, SelectionFollowUp, SelectionModeKey, ToolModeRegistration,
-    ModeShortcut, ToolHandleMoved, TransformBake,
+    AiToolNamespace, CreateEntry, ModeShortcut, SelectionFollowUp, SelectionModeKey,
+    ToolHandleMoved, ToolModeRegistration, TransformBake,
 };
 
 pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {

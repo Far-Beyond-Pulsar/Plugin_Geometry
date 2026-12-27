@@ -8,7 +8,9 @@ fn block() -> Shape {
 }
 
 fn run(shape: &Shape, op: Operation) -> Shape {
-    let next = apply(shape, &op).unwrap_or_else(|e| panic!("{op:?}: {e}")).shape;
+    let next = apply(shape, &op)
+        .unwrap_or_else(|e| panic!("{op:?}: {e}"))
+        .shape;
     next.validate().unwrap();
     next
 }
@@ -33,7 +35,11 @@ fn closed(shape: &Shape, volume: f64) {
 
 #[test]
 fn primitives_are_closed_solids() {
-    let block = Primitive::Block { size: [2.0, 3.0, 4.0] }.build().unwrap();
+    let block = Primitive::Block {
+        size: [2.0, 3.0, 4.0],
+    }
+    .build()
+    .unwrap();
     closed(&block, 24.0);
     let stairs = Primitive::Stairs {
         width: 1.0,
@@ -72,7 +78,14 @@ fn primitives_are_closed_solids() {
     .unwrap();
     assert!(arch.is_closed() && arch.volume() > 0.0);
     // An outline drawn the other way round still faces outwards.
-    let l = [[0.0, 0.0], [0.0, 2.0], [1.0, 2.0], [1.0, 1.0], [2.0, 1.0], [2.0, 0.0]];
+    let l = [
+        [0.0, 0.0],
+        [0.0, 2.0],
+        [1.0, 2.0],
+        [1.0, 1.0],
+        [2.0, 1.0],
+        [2.0, 0.0],
+    ];
     closed(&extrude_profile(&l, 1, 0.0, 1.0).unwrap(), 3.0);
 }
 
@@ -104,7 +117,13 @@ fn cutting_splitting_and_loops_keep_a_solid() {
     );
     assert_eq!(cut.faces().len(), 7);
     closed(&cut, 8.0);
-    let looped = run(&shape, Operation::InsertLoop { edge: edges[0], at: 0.25 });
+    let looped = run(
+        &shape,
+        Operation::InsertLoop {
+            edge: edges[0],
+            at: 0.25,
+        },
+    );
     assert_eq!(looped.faces().len(), 10);
     closed(&looped, 8.0);
     assert_eq!(edge_ring(&shape, edges[0]).len(), 4);
@@ -121,7 +140,12 @@ fn cutting_splitting_and_loops_keep_a_solid() {
         .flat_map(|f| f.edges())
         .find(|&(a, b)| !shape.vertices().contains_key(&a) && !shape.vertices().contains_key(&b))
         .unwrap();
-    let back = run(&cut, Operation::DissolveEdges { edges: vec![new_edge] });
+    let back = run(
+        &cut,
+        Operation::DissolveEdges {
+            edges: vec![new_edge],
+        },
+    );
     assert_eq!(back.faces().len(), 6);
     closed(&back, 8.0);
 }
@@ -130,18 +154,36 @@ fn cutting_splitting_and_loops_keep_a_solid() {
 fn inset_bridge_and_fill() {
     let shape = block();
     let top = face(&shape, 1);
-    let inset = run(&shape, Operation::Inset { faces: vec![top], distance: 0.5 });
+    let inset = run(
+        &shape,
+        Operation::Inset {
+            faces: vec![top],
+            distance: 0.5,
+        },
+    );
     assert_eq!(inset.faces().len(), 10);
     closed(&inset, 8.0);
     assert_eq!(
-        apply(&shape, &Operation::Inset { faces: vec![top], distance: 1.5 })
-            .unwrap_err()
-            .reason,
+        apply(
+            &shape,
+            &Operation::Inset {
+                faces: vec![top],
+                distance: 1.5
+            }
+        )
+        .unwrap_err()
+        .reason,
         Reason::InsetTooFar
     );
     // A hole through the block: inset both ends, then bridge them.
     let bottom = face(&shape, 0);
-    let both = run(&inset, Operation::Inset { faces: vec![bottom], distance: 0.5 });
+    let both = run(
+        &inset,
+        Operation::Inset {
+            faces: vec![bottom],
+            distance: 0.5,
+        },
+    );
     let tunnel = run(&both, Operation::Bridge { a: top, b: bottom });
     closed(&tunnel, 8.0 - 2.0);
     // Delete a face and fill it again.
@@ -172,11 +214,23 @@ fn clip_mirror_bevel_and_thicken() {
         },
     );
     closed(&diagonal, 4.0);
-    let mirrored = run(&clipped, Operation::Mirror { axis: 0, pivot: 1.0 });
+    let mirrored = run(
+        &clipped,
+        Operation::Mirror {
+            axis: 0,
+            pivot: 1.0,
+        },
+    );
     closed(&mirrored, 4.0);
     let top = face(&shape, 1);
     let edge = edges_of(&shape, top)[0];
-    let beveled = run(&shape, Operation::Bevel { edges: vec![edge], width: 0.5 });
+    let beveled = run(
+        &shape,
+        Operation::Bevel {
+            edges: vec![edge],
+            width: 0.5,
+        },
+    );
     closed(&beveled, 8.0 - 0.5 * 0.5 * 0.5 * 2.0);
     let surface = run(
         &shape,
@@ -193,9 +247,20 @@ fn merge_dissolve_and_quads() {
     let shape = block();
     let top = face(&shape, 1);
     let corners = shape.faces()[&top].outline.clone();
-    let wedge = run(&shape, Operation::Merge { vertices: corners[..2].to_vec() });
+    let wedge = run(
+        &shape,
+        Operation::Merge {
+            vertices: corners[..2].to_vec(),
+        },
+    );
     assert!(wedge.is_closed());
-    let hex = Primitive::Cylinder { radius: 1.0, height: 1.0, sides: 8 }.build().unwrap();
+    let hex = Primitive::Cylinder {
+        radius: 1.0,
+        height: 1.0,
+        sides: 8,
+    }
+    .build()
+    .unwrap();
     let caps: Vec<FaceId> = hex.faces().keys().copied().take(2).collect();
     let quads = run(&hex, Operation::SplitToQuads { faces: caps });
     assert!(quads.faces().values().all(|f| f.outline.len() <= 4));
@@ -274,14 +339,31 @@ fn random_edits_never_break_a_shape() {
             let w = vertices[roll(vertices.len())];
             let x = (roll(9) as f32 - 4.0) * 0.25;
             let op = match roll(18) {
-                0 => Operation::MoveVertices { vertices: vec![v], offset: [x, 0.25, 0.0] },
-                1 => Operation::ExtrudeFaces { faces: vec![f], offset: [0.0, x, 0.0] },
+                0 => Operation::MoveVertices {
+                    vertices: vec![v],
+                    offset: [x, 0.25, 0.0],
+                },
+                1 => Operation::ExtrudeFaces {
+                    faces: vec![f],
+                    offset: [0.0, x, 0.0],
+                },
                 2 => Operation::DeleteFaces { faces: vec![f] },
-                3 => Operation::Cut { from: (e, 0.5), to: (edges[roll(edges.len())], 0.25) },
+                3 => Operation::Cut {
+                    from: (e, 0.5),
+                    to: (edges[roll(edges.len())], 0.25),
+                },
                 4 => Operation::InsertLoop { edge: e, at: 0.5 },
-                5 => Operation::Inset { faces: vec![f], distance: 0.1 },
-                6 => Operation::Bridge { a: f, b: faces[roll(faces.len())] },
-                7 => Operation::Merge { vertices: vec![v, w] },
+                5 => Operation::Inset {
+                    faces: vec![f],
+                    distance: 0.1,
+                },
+                6 => Operation::Bridge {
+                    a: f,
+                    b: faces[roll(faces.len())],
+                },
+                7 => Operation::Merge {
+                    vertices: vec![v, w],
+                },
                 8 => Operation::DissolveEdges { edges: vec![e] },
                 9 => Operation::DissolveVertices { vertices: vec![v] },
                 10 => Operation::FillHole { edges: vec![] },
@@ -290,15 +372,27 @@ fn random_edits_never_break_a_shape() {
                     normal: [1.0, x, 0.5],
                     cap: roll(2) == 0,
                 },
-                12 => Operation::Mirror { axis: roll(3) as u8, pivot: x },
-                13 => Operation::Bevel { edges: vec![e], width: 0.1 },
+                12 => Operation::Mirror {
+                    axis: roll(3) as u8,
+                    pivot: x,
+                },
+                13 => Operation::Bevel {
+                    edges: vec![e],
+                    width: 0.1,
+                },
                 14 => Operation::Thicken { distance: 0.1 },
-                15 => Operation::PushFaces { faces: vec![f], distance: x },
+                15 => Operation::PushFaces {
+                    faces: vec![f],
+                    distance: x,
+                },
                 16 => Operation::Connect { a: v, b: w },
                 _ => Operation::SplitToQuads { faces: vec![f] },
             };
             if let Ok(applied) = apply(&shape, &op) {
-                applied.shape.validate().unwrap_or_else(|e| panic!("{op:?}: {e}"));
+                applied
+                    .shape
+                    .validate()
+                    .unwrap_or_else(|e| panic!("{op:?}: {e}"));
                 let saved = applied.shape.save();
                 if let Ok(text) = saved {
                     assert_eq!(Shape::load(&text).unwrap(), applied.shape);
