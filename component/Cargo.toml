@@ -17,7 +17,8 @@ geometry_kernel = { workspace = true }
 geometry_api = { workspace = true }
 # The mesh class the generated part carries (the meshes plugin's contracts).
 meshes_component = { path = "../../meshes/component", default-features = false }
-helio-mesh-api = { workspace = true }
+# Only the vertices of a mesh's geometry: a dedicated server builds this without what draws.
+helio-mesh-api = { path = "../../meshes/api", default-features = false }
 engine_class_derive = { workspace = true }
 pulsar_reflection = { workspace = true }
 pulsar_scenedb = { workspace = true }
