@@ -16,6 +16,7 @@ requires = [
     { id = "pulsar.physics.classes", optional = true },
     { id = "pulsar.physics.api", optional = true },
     { id = "pulsar.splines.classes", optional = true },
+    { id = "pulsar.splines.api", optional = true },
 ]
 
 # The plugin's root crate (the package in this directory): the one place it
