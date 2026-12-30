@@ -82,10 +82,13 @@ pub fn project_sheets(reload: bool) -> Sheets {
     // Walked without the lock: an edit must not wait for a walk elsewhere.
     sheets(&root, &mut found, 0);
     let found = Arc::new(found);
-    // A sheet saved during the walk may be missing from it.
+    // A sheet saved during the walk may be missing from it. Asked under the lock that
+    // [`forget_sheets`] counts in, so a save cannot come between the question and the list.
+    let mut cache = SHEETS.lock().unwrap_or_else(PoisonError::into_inner);
     if saves() == saves_before {
-        *SHEETS.lock().unwrap_or_else(PoisonError::into_inner) = Some((root, found.clone()));
+        *cache = Some((root, found.clone()));
     }
+    drop(cache);
     found
 }
 
@@ -106,7 +109,8 @@ pub fn read_ahead() {
 }
 
 fn forget_sheets() {
-    *SHEETS.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    let mut cache = SHEETS.lock().unwrap_or_else(PoisonError::into_inner);
+    *cache = None;
     SAVES.fetch_add(1, Ordering::Relaxed);
 }
 
@@ -391,6 +395,8 @@ impl HotspotEditor {
                         // Edits made while it was written are not saved.
                         this.dirty = this.sheet != written;
                         this.error = None;
+                        // A picture that was missing may be in the project now.
+                        this.image_of = None;
                         forget_sheets();
                     }
                     Err(error) => this.error = Some(error),
