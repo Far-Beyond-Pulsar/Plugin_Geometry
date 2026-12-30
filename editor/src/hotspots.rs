@@ -100,6 +100,7 @@ pub fn read_ahead() {
         ),
         |_| {
             project_sheets(true);
+            Ok::<(), String>(())
         },
     );
 }
