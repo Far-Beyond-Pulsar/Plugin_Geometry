@@ -23,6 +23,7 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex,
 };
+use ui_common::document_io;
 use ui_level_editor::LevelEditorState;
 
 use crate::state::GeometryStateExt as _;
@@ -68,18 +69,40 @@ pub fn project_sheets(reload: bool) -> Sheets {
     let Some(root) = engine_state::get_project_path().map(PathBuf::from) else {
         return Sheets::default();
     };
-    let mut cache = SHEETS.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((of, list)) = cache.as_ref()
-        && *of == root
-        && !reload
-    {
-        return list.clone();
+    if !reload {
+        let cache = SHEETS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, list)) = cache.as_ref()
+            && *of == root
+        {
+            return list.clone();
+        }
     }
+    let saves_before = saves();
     let mut found = Vec::new();
+    // Walked without the lock: an edit must not wait for a walk elsewhere.
     sheets(&root, &mut found, 0);
     let found = Arc::new(found);
-    *cache = Some((root, found.clone()));
+    // A sheet saved during the walk may be missing from it.
+    if saves() == saves_before {
+        *SHEETS.lock().unwrap_or_else(PoisonError::into_inner) = Some((root, found.clone()));
+    }
     found
+}
+
+/// Walk the project for its sheets in a task, so that the first edit of a
+/// fitted face finds them.
+pub fn read_ahead() {
+    editor_task_queue::global().submit(
+        editor_task_queue::TaskDescription::new(
+            "Read the hotspot sheets",
+            "assets",
+            editor_task_queue::TaskDuration::Short,
+        ),
+        |_| {
+            project_sheets(true);
+            Ok::<(), String>(())
+        },
+    );
 }
 
 fn forget_sheets() {
@@ -230,6 +253,13 @@ struct HotspotEditor {
     chosen: usize,
     dirty: bool,
     error: Option<String>,
+    /// The read of the file in flight: nothing is edited or saved until it
+    /// is there.
+    loading: Option<Task<()>>,
+    /// The sheet's material `image` was looked up for.
+    image_of: Option<String>,
+    /// The material's picture, when the project has it.
+    image: Option<PathBuf>,
     focus_handle: FocusHandle,
     material: Entity<InputState>,
     name: Entity<InputState>,
@@ -246,17 +276,31 @@ impl HotspotEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (sheet, error) = match engine_fs::virtual_fs::read_file(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|b| {
-                HotspotSheet::load(&String::from_utf8_lossy(&b)).map_err(|e| e.to_string())
-            }) {
-            Ok(sheet) => (sheet, None),
-            Err(error) => (HotspotSheet::default(), Some(error)),
-        };
+        let loading = document_io::read_in(
+            window,
+            cx,
+            &path,
+            |path| {
+                engine_fs::virtual_fs::read_file(path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| {
+                        HotspotSheet::load(&String::from_utf8_lossy(&b)).map_err(|e| e.to_string())
+                    })
+            },
+            |this: &mut Self, read, window, cx| {
+                match read {
+                    Ok(sheet) => this.sheet = sheet,
+                    Err(error) => this.error = Some(error),
+                }
+                let material = this.sheet.material.clone();
+                this.material
+                    .update(cx, |i, cx| i.set_value(material, window, cx));
+                this.loading = None;
+                cx.notify();
+            },
+        );
         let mut input = |cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx));
         let (material, name, width, height) = (input(cx), input(cx), input(cx), input(cx));
-        material.update(cx, |i, cx| i.set_value(sheet.material.clone(), window, cx));
         let _subscriptions = [&material, &name, &width, &height]
             .map(|field| {
                 cx.subscribe_in(
@@ -273,10 +317,13 @@ impl HotspotEditor {
         Self {
             path,
             project,
-            sheet,
+            sheet: HotspotSheet::default(),
             chosen: 0,
             dirty: false,
-            error,
+            error: None,
+            loading: Some(loading),
+            image_of: None,
+            image: None,
             focus_handle: cx.focus_handle(),
             material,
             name,
@@ -288,6 +335,9 @@ impl HotspotEditor {
     }
 
     fn take_fields(&mut self, cx: &mut Context<Self>) {
+        if self.loading.is_some() {
+            return;
+        }
         let text = |i: &Entity<InputState>| i.read(cx).text().to_string();
         let material = text(&self.material);
         let name = text(&self.name);
@@ -322,17 +372,64 @@ impl HotspotEditor {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        self.take_fields(cx);
-        match engine_fs::virtual_fs::write_file_atomically(&self.path, self.sheet.save().as_bytes())
-        {
-            Ok(()) => {
-                self.dirty = false;
-                self.error = None;
-                forget_sheets();
-            }
-            Err(error) => self.error = Some(error.to_string()),
+        if self.loading.is_some() {
+            return;
         }
-        cx.notify();
+        self.take_fields(cx);
+        let written = self.sheet.clone();
+        let text = written.save();
+        document_io::write(
+            cx,
+            self.path.clone(),
+            move |path| {
+                engine_fs::virtual_fs::write_file_atomically(path, text.as_bytes())
+                    .map_err(|e| e.to_string())
+            },
+            move |this: &mut Self, result, cx| {
+                match result {
+                    Ok(()) => {
+                        // Edits made while it was written are not saved.
+                        this.dirty = this.sheet != written;
+                        this.error = None;
+                        forget_sheets();
+                    }
+                    Err(error) => this.error = Some(error),
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    /// Look the material's picture up in a task when the material changed.
+    fn find_image(&mut self, cx: &mut Context<Self>) {
+        if self.image_of.as_ref() == Some(&self.sheet.material) {
+            return;
+        }
+        let material = self.sheet.material.clone();
+        self.image_of = Some(material.clone());
+        self.image = None;
+        let file = self
+            .project
+            .as_ref()
+            .filter(|_| !material.is_empty())
+            .map(|root| root.join(&material));
+        let Some(file) = file else {
+            return;
+        };
+        let found = cx
+            .background_executor()
+            .spawn(async move { engine_fs::virtual_fs::is_file(&file).then_some(file) });
+        cx.spawn(async move |this, cx| {
+            let found = found.await;
+            let _ = this.update(cx, |this, cx| {
+                // Not of a material since replaced.
+                if this.image_of.as_ref() == Some(&material) {
+                    this.image = found;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn name_text(&self) -> String {
@@ -376,6 +473,10 @@ impl Panel for HotspotEditor {
 
 impl Render for HotspotEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.loading.is_some() {
+            return document_io::loading_view(cx);
+        }
+        self.find_image(cx);
         let theme = cx.theme().clone();
         let spot = self.sheet.atlas.spots.get(self.chosen).cloned();
         if self.shown != Some(self.chosen)
@@ -390,11 +491,7 @@ impl Render for HotspotEditor {
                 input.update(cx, |i, cx| i.set_value(value, window, cx));
             }
         }
-        let image = self
-            .project
-            .as_ref()
-            .map(|root| root.join(&self.sheet.material))
-            .filter(|p| !self.sheet.material.is_empty() && engine_fs::virtual_fs::is_file(p));
+        let image = self.image.clone();
         let mut canvas = div()
             .relative()
             .size(px(512.))
@@ -552,6 +649,7 @@ impl Render for HotspotEditor {
                         ),
                 ),
             )
+            .into_any_element()
     }
 }
 

@@ -942,6 +942,7 @@ impl ToolMode for GeometryMode {
         commands::prune_selection(ctx.state);
         crate::overlay::refresh_player(ctx.state);
         crate::presets::refresh(ctx.state);
+        crate::hotspots::read_ahead();
     }
 
     fn on_mode_exited(&mut self, ctx: &mut ToolModeContext) {
