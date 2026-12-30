@@ -60,7 +60,7 @@ fn spline_path(state: &LevelEditorState) -> Option<(Vec<DVec3>, bool)> {
         .into_iter()
         .map(|p| matrix.transform_point3(p))
         .collect();
-    (placed.len() >= 2).then(|| (placed, curve.closed))
+    (placed.len() >= 2).then_some((placed, curve.closed))
 }
 
 /// Whether a spline is selected to sweep along. Asked each time the panel
