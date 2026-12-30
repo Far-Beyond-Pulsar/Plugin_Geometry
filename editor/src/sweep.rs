@@ -1,15 +1,14 @@
 //! Sweeping a rectangle along a spline object: a wall, a kerb or a pipe run
-//! that follows the curve. The spline is read as saved data, through the
-//! splines plugin's class contract; without that plugin there is nothing to
-//! sweep along.
+//! that follows the curve. A wide, low profile makes a road. The curve is the
+//! splines plugin's own, read through its api; without that plugin there is
+//! nothing to sweep along.
 
 use geometry_component::GeometryComponent;
 use geometry_kernel::{Shape, sweep};
 use glam::DVec3;
-use pulsar_world_registry::class_access::Class;
 use rust_i18n::t;
+use splines_api::{Curve, CurveAlgorithm, SplineCurve};
 use ui_level_editor::LevelEditorState;
-use ui_level_editor::scene_edit::components::get_components;
 
 use crate::state::GeometryStateExt as _;
 use crate::target;
@@ -17,69 +16,51 @@ use crate::target;
 /// Samples per segment of a curved spline.
 const SAMPLES: usize = 8;
 
-/// The path through `points`: straight, or a smooth curve through them.
-fn sample(points: &[DVec3], closed: bool, curved: bool) -> Vec<DVec3> {
-    let n = points.len();
-    if !curved || n < 3 {
-        return points.to_vec();
-    }
-    let segments = if closed { n } else { n - 1 };
-    let at = |i: isize| {
-        if closed {
-            points[i.rem_euclid(n as isize) as usize]
-        } else {
-            points[i.clamp(0, n as isize - 1) as usize]
-        }
+/// The points a sweep goes through along `curve`, in the spline's own space:
+/// the control points of straight segments, and `SAMPLES` to a curved one.
+fn sample(curve: &Curve<'_>) -> Vec<DVec3> {
+    let per_segment = if curve.algorithm == CurveAlgorithm::Linear {
+        1
+    } else {
+        SAMPLES
     };
-    let mut out = Vec::new();
-    for s in 0..segments as isize {
-        let (p0, p1, p2, p3) = (at(s - 1), at(s), at(s + 1), at(s + 2));
-        for k in 0..SAMPLES {
-            let t = k as f64 / SAMPLES as f64;
-            let (t2, t3) = (t * t, t * t * t);
-            out.push(
-                (p1 * 2.0
-                    + (p2 - p0) * t
-                    + (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * t2
-                    + (p1 * 3.0 - p0 - p2 * 3.0 + p3) * t3)
-                    * 0.5,
-            );
-        }
+    let count = curve.segment_count() * per_segment;
+    // A closed curve ends where it starts.
+    let last = if curve.closed {
+        count.saturating_sub(1)
+    } else {
+        count
+    };
+    if count == 0 {
+        return Vec::new();
     }
-    if !closed {
-        out.push(points[n - 1]);
-    }
-    out
+    (0..=last)
+        .map(|i| {
+            let [x, y, z] = curve.evaluate(i as f32 / count as f32);
+            DVec3::new(x.into(), y.into(), z.into())
+        })
+        .collect()
 }
 
 /// The selected spline object's path in the world.
 fn spline_path(state: &LevelEditorState) -> Option<(Vec<DVec3>, bool)> {
     let id = state.scene.selected_object()?;
     let world = state.scene.world();
-    let data = get_components(&world, &id)
-        .into_iter()
-        .find(|c| c.class_name == "SplineComponent")?
-        .data;
-    let points: Vec<[f64; 3]> = data
-        .get("points")?
-        .as_array()?
-        .iter()
-        .filter_map(|p| serde_json::from_value(p.get("position")?.clone()).ok())
-        .collect();
-    let closed = data
-        .get("closed")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let curved = data
-        .get("algorithm")
-        .is_none_or(|a| !a.to_string().to_ascii_lowercase().contains("linear"));
     let entity = pulsar_scene_model::world_ext::SceneWorldExt::entity_for(&*world, &id)?;
+    let splines = SplineCurve::resolve()?;
+    let spline = splines.on(&world, entity)?;
+    let curve = Curve {
+        points: splines.points.get(&world, spline)?,
+        algorithm: *splines.algorithm.get(&world, spline)?,
+        closed: *splines.closed.get(&world, spline)?,
+        tension: *splines.tension.get(&world, spline)?,
+    };
     let matrix = pulsar_scene_model::hierarchy_transform::world_matrix_of(&world, entity)?;
-    let placed: Vec<DVec3> = points
-        .iter()
-        .map(|&p| matrix.transform_point3(DVec3::from_array(p)))
+    let placed: Vec<DVec3> = sample(&curve)
+        .into_iter()
+        .map(|p| matrix.transform_point3(p))
         .collect();
-    (placed.len() >= 2).then(|| (sample(&placed, closed, curved), closed))
+    (placed.len() >= 2).then(|| (placed, curve.closed))
 }
 
 /// Whether a spline is selected to sweep along. Asked each time the panel
@@ -90,8 +71,8 @@ pub fn can_sweep(state: &LevelEditorState) -> bool {
     };
     let world = state.scene.world();
     pulsar_scene_model::world_ext::SceneWorldExt::entity_for(&*world, &id)
-        .zip(Class::named("SplineComponent"))
-        .is_some_and(|(entity, class)| class.on(&world, entity).is_some())
+        .zip(SplineCurve::resolve())
+        .is_some_and(|(entity, splines)| splines.on(&world, entity).is_some())
 }
 
 /// A shape of the profile `width` by `height` along `path`, about its first
@@ -130,17 +111,37 @@ pub fn create(state: &mut LevelEditorState) {
 
 #[cfg(test)]
 mod tests {
+    use splines_api::SplinePoint;
+
     use super::*;
+
+    fn bend(algorithm: CurveAlgorithm, points: &[SplinePoint]) -> Vec<DVec3> {
+        sample(&Curve {
+            points,
+            algorithm,
+            closed: false,
+            tension: 0.0,
+        })
+    }
 
     #[test]
     fn a_wall_follows_a_bent_path() {
-        let path = [
-            DVec3::ZERO,
-            DVec3::new(4.0, 0.0, 0.0),
-            DVec3::new(4.0, 0.0, 4.0),
-        ];
-        let shape = shape_along(&sample(&path, false, true), false, 0.2, 2.0).unwrap();
+        let points = [[0.0; 3], [4.0, 0.0, 0.0], [4.0, 0.0, 4.0]].map(SplinePoint::new);
+        let path = bend(CurveAlgorithm::CatmullRom, &points);
+        assert_eq!(path.len(), 2 * SAMPLES + 1);
+        let shape = shape_along(&path, false, 0.2, 2.0).unwrap();
         assert!(shape.is_closed());
         assert!(shape.volume() > 2.0);
+        // Straight segments need no more than their ends.
+        assert_eq!(bend(CurveAlgorithm::Linear, &points).len(), 3);
+    }
+
+    #[test]
+    fn handles_shape_the_path() {
+        let mut points = [[0.0; 3], [4.0, 0.0, 0.0]].map(SplinePoint::new);
+        points[0].leave = [0.0, 0.0, 2.0];
+        points[1].arrive = [0.0, 0.0, -2.0];
+        let path = bend(CurveAlgorithm::Bezier, &points);
+        assert!(path.iter().any(|p| p.z > 1.0), "{path:?}");
     }
 }

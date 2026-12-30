@@ -14,6 +14,8 @@ geometry_api = { workspace = true }
 geometry_component = { workspace = true }
 # The character the player guides are measured against.
 physics_api = { workspace = true }
+# The curve a sweep follows.
+splines_api = { workspace = true }
 ui_level_editor = { workspace = true }
 rust-i18n = { workspace = true }
 gpui-ce = { workspace = true }
