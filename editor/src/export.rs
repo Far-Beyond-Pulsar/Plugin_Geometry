@@ -172,7 +172,7 @@ fn write(name: &str, asset: &MeshAssetUpload) -> Result<PathBuf, String> {
     engine_fs::virtual_fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let path = folder.join(format!("{name}.mesh"));
     let bytes = encode_asset(asset, content_id_for_bytes(&asset.geometry));
-    engine_fs::virtual_fs::write_file(&path, &bytes).map_err(|e| e.to_string())?;
+    engine_fs::virtual_fs::save_file(&path, &bytes).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
