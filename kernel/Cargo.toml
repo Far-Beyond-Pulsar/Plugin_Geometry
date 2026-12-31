@@ -11,10 +11,10 @@ name = "geometry_kernel"
 [dependencies]
 base64 = { workspace = true }
 glam = { workspace = true }
-miniz_oxide = "0.8"
+miniz_oxide = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-spade = "2.15"
+spade = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]
