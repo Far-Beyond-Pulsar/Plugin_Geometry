@@ -33,10 +33,7 @@ pub(crate) fn chain(edges: &[Edge]) -> Vec<Vec<VertexId>> {
     while let Some((&start, _)) = next.iter().find(|(_, v)| !v.is_empty()) {
         let mut ring = vec![start];
         let mut at = start;
-        loop {
-            let Some(to) = next.get_mut(&at).and_then(Vec::pop) else {
-                break;
-            };
+        while let Some(to) = next.get_mut(&at).and_then(Vec::pop) {
             if to == start {
                 break;
             }
@@ -326,10 +323,7 @@ pub fn edge_loop(shape: &Shape, edge: (VertexId, VertexId)) -> Vec<(VertexId, Ve
     let mut out = vec![edge];
     let mut seen: BTreeSet<Edge> = [key(edge)].into();
     for (mut from, mut to) in [edge, (edge.1, edge.0)] {
-        loop {
-            let Some(next_of) = around.get(&to) else {
-                break;
-            };
+        while let Some(next_of) = around.get(&to) {
             if next_of.len() != 4 {
                 break;
             }

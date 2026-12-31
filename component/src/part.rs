@@ -142,7 +142,7 @@ pub fn rebuild(
     instance: Entity,
     kind: SessionKind,
 ) -> Result<Option<Entity>, String> {
-    let Some(component) = world.get::<GeometryComponent>(instance).map(|c| c.clone()) else {
+    let Some(component) = world.get::<GeometryComponent>(instance).cloned() else {
         return Ok(None);
     };
     let shape = component.load_shape().map_err(|e| e.to_string())?;

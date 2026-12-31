@@ -89,10 +89,10 @@ pub fn remove(state: &mut LevelEditorState) {
     for dragged in &tool.handle_preview {
         show(state, dragged, &dragged.target.shape);
     }
-    if let Some(handle) = tool.handle {
-        if pose_of(state, handle.entity).is_some() {
-            state.scene.world_mut().despawn(handle.entity);
-        }
+    if let Some(handle) = tool.handle
+        && pose_of(state, handle.entity).is_some()
+    {
+        state.scene.world_mut().despawn(handle.entity);
     }
     if tool.handle.is_some() || !tool.handle_preview.is_empty() {
         let tool = state.geometry_mut();

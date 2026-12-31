@@ -349,9 +349,7 @@ impl GeometryPanel {
             self.numbers.insert(key, (input, subscription));
         }
         let input = &self.numbers[key].0;
-        if input.read(cx).text().to_string() != value
-            && !input.read(cx).focus_handle(cx).is_focused(window)
-        {
+        if *input.read(cx).text() != value && !input.read(cx).focus_handle(cx).is_focused(window) {
             input.update(cx, |input, cx| input.set_value(value, window, cx));
         }
         h_flex()
