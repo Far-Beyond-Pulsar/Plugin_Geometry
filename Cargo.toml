@@ -25,7 +25,6 @@ pulsar_world_registry = { workspace = true }
 ui_level_editor = { workspace = true, optional = true }
 
 [dev-dependencies]
-pulsar_scene_model = { workspace = true }
 pulsar_scenedb = { workspace = true }
 
 [lints]

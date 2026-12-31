@@ -27,7 +27,6 @@ plugin_editor_api = { workspace = true, features = ["editor"] }
 glam = { workspace = true }
 pulsar_scenedb = { workspace = true }
 pulsar_scene_model = { workspace = true }
-pulsar_world_registry = { workspace = true }
 pulsar_findings = { workspace = true }
 engine_backend = { workspace = true }
 engine_fs = { workspace = true }
@@ -38,7 +37,6 @@ tool_registry = { workspace = true }
 tool_registry_macros = { workspace = true }
 image = { workspace = true }
 anyhow = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 parking_lot = { workspace = true }
 tracing = { workspace = true }
