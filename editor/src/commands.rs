@@ -341,7 +341,7 @@ impl ExtensionCommand for WriteShapes {
     // step of its own beside this one.
     fn apply(self: Box<Self>, state: &mut LevelEditorState) -> CommandResult {
         let shapes = self.shapes;
-        let mut ids = Vec::new();
+        let mut ids: Vec<String> = Vec::new();
         {
             let mut world = state.scene.world_mut();
             // Added first: a shape that cannot be added leaves the others as
