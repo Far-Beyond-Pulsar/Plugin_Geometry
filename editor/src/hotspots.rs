@@ -11,7 +11,7 @@ use geometry_api::{
     sheet_for, slot_of,
 };
 use geometry_component::GeometryComponent;
-use geometry_kernel::{Atlas, Fitted, Hotspot, Operation, Repeat, Shape, apply};
+use geometry_kernel::{Atlas, FaceId, Fitted, Hotspot, Operation, Repeat, Shape, apply};
 use gpui::{App, AppContext as _, Window, *};
 use plugin_editor_api::*;
 use plugin_manager::{BuiltinEditorProvider, EditorContext};
@@ -28,7 +28,7 @@ use ui_common::document_io;
 use ui_level_editor::LevelEditorState;
 
 use crate::state::GeometryStateExt as _;
-use crate::target;
+use crate::target::{self, Target};
 
 pub const PROVIDER_ID: &str = "com.pulsar.hotspot-editor";
 pub const EDITOR_ID: &str = "hotspot-editor";
@@ -135,27 +135,103 @@ pub fn keep_fitted(component: &GeometryComponent, shape: &mut Shape) {
     }
 }
 
-/// Lays every face of the level that is from an older sheet again, as one undo
-/// step.
-pub fn refit_level(state: &mut LevelEditorState) -> Result<(), String> {
-    let found = project_sheets(true);
+/// The shapes of `targets` with faces from an older sheet, laid again, and how
+/// many faces were. Locked objects are left.
+pub fn refitted(
+    targets: &[Target],
+    sheets: &[HotspotSheet],
+) -> Result<(Vec<(String, GeometryComponent)>, usize), String> {
     let mut writes = Vec::new();
     let mut count = 0;
-    for target in target::all(state) {
+    for target in targets {
         if target.locked {
             continue;
         }
         let mut shape = (*target.shape).clone();
         let materials = target.materials();
-        let stale = out_of_date(&shape, &materials, &found);
-        count += refit(&mut shape, &stale, &materials, &found);
+        let stale = out_of_date(&shape, &materials, sheets);
+        count += refit(&mut shape, &stale, &materials, sheets);
         if shape != *target.shape {
-            writes.push((target.id, target::with_shape(&target.component, &shape)?));
+            writes.push((
+                target.id.clone(),
+                target::with_shape(&target.component, &shape)?,
+            ));
         }
     }
-    crate::commands::write_components(state, "refit", writes, Vec::new());
+    Ok((writes, count))
+}
+
+/// Lays every face of the level that is from an older sheet again, as one undo
+/// step.
+pub fn refit_level(state: &mut LevelEditorState) -> Result<(), String> {
+    let found = project_sheets(true);
+    let (writes, count) = refitted(&target::all(state), &found)?;
+    crate::commands::write_components(state, "refit", writes, Vec::new())?;
     state.geometry_mut().message = Some(t!("Geometry.Message.Refitted", count = count).to_string());
     Ok(())
+}
+
+/// A shape after a sheet was laid on some of its faces.
+pub struct Laid {
+    /// `None` when nothing changed.
+    pub component: Option<GeometryComponent>,
+    /// Faces no rectangle could be laid on.
+    pub skipped: Vec<FaceId>,
+}
+
+/// Lays a rectangle of its material's sheet on each of `faces`.
+pub fn laid(
+    target: &Target,
+    faces: &[FaceId],
+    sheets: &[HotspotSheet],
+    seed: u32,
+    keep: bool,
+) -> Result<Laid, String> {
+    let mut shape = (*target.shape).clone();
+    let mut materials = target.materials();
+    let mut skipped = Vec::new();
+    for &face in faces {
+        let Some(current) = shape.faces().get(&face).map(|f| f.material) else {
+            skipped.push(face);
+            continue;
+        };
+        let on_face = materials.get(current as usize).map(|m| m.material.clone());
+        // The sheet drawn on the face's material, else the only one there is.
+        let sheet = sheet_for(sheets, on_face.as_deref().unwrap_or_default())
+            .ok_or_else(|| t!("Geometry.Message.NoSheet").to_string())?;
+        if sheet.atlas.apply(&mut shape, face, seed).is_none() {
+            skipped.push(face);
+            continue;
+        }
+        if !keep {
+            let fitted = shape.faces()[&face].fitted;
+            shape.set_fitted(face, fitted.map(|f| Fitted { keep: false, ..f }));
+        }
+        let slot = slot_of(
+            &mut materials,
+            &MaterialEntry {
+                material: sheet.material.clone(),
+                size: [1.0, 1.0],
+            },
+        );
+        shape = apply(
+            &shape,
+            &Operation::SetMaterial {
+                faces: vec![face],
+                material: slot,
+            },
+        )
+        .map_err(|e| e.to_string())?
+        .shape;
+    }
+    let component = if shape == *target.shape {
+        None
+    } else {
+        let mut component = target::with_shape(&target.component, &shape)?;
+        component.materials = format_materials(&materials);
+        Some(component)
+    };
+    Ok(Laid { component, skipped })
 }
 
 /// Lays a rectangle of its material's sheet on each selected face.
@@ -173,48 +249,13 @@ pub fn apply_selected(state: &mut LevelEditorState) -> Result<(), String> {
         let Some(elements) = tool.selection.get(&target.id) else {
             continue;
         };
-        let mut shape = (*target.shape).clone();
-        let mut materials = target.materials();
-        for &face in &elements.faces {
-            let Some(current) = shape.faces().get(&face).map(|f| f.material) else {
-                continue;
-            };
-            let on_face = materials.get(current as usize).map(|m| m.material.clone());
-            // The sheet drawn on the face's material, else the only one there is.
-            let sheet = sheet_for(&found, on_face.as_deref().unwrap_or_default())
-                .ok_or_else(|| t!("Geometry.Message.NoSheet").to_string())?;
-            if sheet.atlas.apply(&mut shape, face, tool.seed).is_none() {
-                continue;
-            }
-            if tool.fit_loosely {
-                let fitted = shape.faces()[&face].fitted;
-                shape.set_fitted(face, fitted.map(|f| Fitted { keep: false, ..f }));
-            }
-            let slot = slot_of(
-                &mut materials,
-                &MaterialEntry {
-                    material: sheet.material.clone(),
-                    size: [1.0, 1.0],
-                },
-            );
-            shape = apply(
-                &shape,
-                &Operation::SetMaterial {
-                    faces: vec![face],
-                    material: slot,
-                },
-            )
-            .map_err(|e| e.to_string())?
-            .shape;
-        }
-        if shape != *target.shape {
-            let mut component = target::with_shape(&target.component, &shape)?;
-            component.materials = format_materials(&materials);
+        let faces: Vec<_> = elements.faces.iter().copied().collect();
+        let laid = laid(&target, &faces, &found, tool.seed, !tool.fit_loosely)?;
+        if let Some(component) = laid.component {
             writes.push((target.id, component));
         }
     }
-    crate::commands::write_components(state, "apply_hotspot", writes, Vec::new());
-    Ok(())
+    crate::commands::write_components(state, "apply_hotspot", writes, Vec::new())
 }
 
 fn whole_sheet() -> HotspotSheet {

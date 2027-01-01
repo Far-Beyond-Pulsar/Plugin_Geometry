@@ -164,23 +164,75 @@ fn merged(targets: &[&Target], origin: DVec3) -> MeshAssetUpload {
     }
 }
 
-fn write(name: &str, asset: &MeshAssetUpload) -> Result<PathBuf, String> {
+/// One mesh file to write: its name and the shapes in it, about `origin`.
+pub struct Job {
+    name: String,
+    targets: Vec<Target>,
+    origin: DVec3,
+}
+
+/// A file for each shape, named by its object.
+pub fn each(targets: Vec<Target>) -> Vec<Job> {
+    targets
+        .into_iter()
+        .map(|target| Job {
+            name: target.id.clone(),
+            origin: target.matrix.w_axis.truncate(),
+            targets: vec![target],
+        })
+        .collect()
+}
+
+/// A file for the solid geometry in each streaming cell.
+pub fn cells(targets: Vec<Target>) -> Vec<Job> {
+    let mut cells: BTreeMap<[i64; 3], Vec<Target>> = BTreeMap::new();
+    for target in targets
+        .into_iter()
+        .filter(|t| t.component.collision == GeometryCollision::Solid)
+    {
+        let p = target.matrix.w_axis.truncate();
+        let cell = [p.x, p.y, p.z].map(|v| (v / CELL).floor() as i64);
+        cells.entry(cell).or_default().push(target);
+    }
+    cells
+        .into_iter()
+        .map(|(cell, targets)| Job {
+            name: format!("merged_{}_{}_{}", cell[0], cell[1], cell[2]),
+            origin: DVec3::new(cell[0] as f64, cell[1] as f64, cell[2] as f64) * CELL,
+            targets,
+        })
+        .collect()
+}
+
+/// Writes the files, replacing those of the same name, and gives their paths in
+/// the project. Needs no lock on the level.
+pub fn write_jobs(jobs: &[Job]) -> Result<Vec<String>, String> {
+    if jobs.is_empty() {
+        return Ok(Vec::new());
+    }
     let root = engine_state::get_project_path()
         .map(PathBuf::from)
         .ok_or_else(|| t!("Geometry.Message.NoProject").to_string())?;
     let folder = root.join(FOLDER);
     engine_fs::virtual_fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let path = folder.join(format!("{name}.mesh"));
-    let bytes = encode_asset(asset, content_id_for_bytes(&asset.geometry));
-    engine_fs::virtual_fs::save_file(&path, &bytes).map_err(|e| e.to_string())?;
-    Ok(path)
+    jobs.iter()
+        .map(|job| {
+            let targets: Vec<&Target> = job.targets.iter().collect();
+            let asset = merged(&targets, job.origin);
+            let file = format!("{}.mesh", job.name);
+            let bytes = encode_asset(&asset, content_id_for_bytes(&asset.geometry));
+            engine_fs::virtual_fs::save_file(&folder.join(&file), &bytes)
+                .map_err(|e| e.to_string())?;
+            Ok(format!("{FOLDER}/{file}"))
+        })
+        .collect()
 }
 
-fn finish(state: &mut LevelEditorState, result: Result<usize, String>) {
+fn finish(state: &mut LevelEditorState, result: Result<Vec<String>, String>) {
     state.geometry_mut().message = Some(match result {
-        Ok(count) => t!(
+        Ok(files) => t!(
             "Geometry.Message.MeshesWritten",
-            count = count,
+            count = files.len(),
             folder = FOLDER
         )
         .to_string(),
@@ -190,29 +242,12 @@ fn finish(state: &mut LevelEditorState, result: Result<usize, String>) {
 
 /// Writes each selected shape as a mesh file of its own.
 pub fn save_selected(state: &mut LevelEditorState) {
-    let result = target::selected(state).iter().try_fold(0, |n, target| {
-        let origin = target.matrix.w_axis.truncate();
-        write(&target.id, &merged(&[target], origin)).map(|_| n + 1)
-    });
+    let result = write_jobs(&each(target::selected(state)));
     finish(state, result);
 }
 
 /// Writes the level's solid geometry as one mesh per cell.
 pub fn bake(state: &mut LevelEditorState) {
-    let targets = target::all(state);
-    let mut cells: BTreeMap<[i64; 3], Vec<&Target>> = BTreeMap::new();
-    for target in targets
-        .iter()
-        .filter(|t| t.component.collision == GeometryCollision::Solid)
-    {
-        let p = target.matrix.w_axis.truncate();
-        let cell = [p.x, p.y, p.z].map(|v| (v / CELL).floor() as i64);
-        cells.entry(cell).or_default().push(target);
-    }
-    let result = cells.iter().try_fold(0, |n, (cell, list)| {
-        let origin = DVec3::new(cell[0] as f64, cell[1] as f64, cell[2] as f64) * CELL;
-        let name = format!("merged_{}_{}_{}", cell[0], cell[1], cell[2]);
-        write(&name, &merged(list, origin)).map(|_| n + 1)
-    });
+    let result = write_jobs(&cells(target::all(state)));
     finish(state, result);
 }

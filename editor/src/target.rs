@@ -6,8 +6,11 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use geometry_api::MaterialEntry;
 use geometry_component::{GEOMETRY_CLASS_NAME, GeometryCollision, GeometryComponent, part_of};
-use geometry_kernel::{FaceId, Operation, Primitive, Refusal, Shape, Warning, apply};
-use glam::{DMat4, DVec3};
+use geometry_kernel::{
+    FaceId, Opening, Operation, Placement, Primitive, Refusal, SaveError, Shape, Warning, apply,
+    cut_opening,
+};
+use glam::{DMat3, DMat4, DVec3};
 use parking_lot::Mutex;
 use physics_api::body::{BodyType, RigidBody};
 use pulsar_scene_model::hierarchy_transform::world_matrix_of;
@@ -15,7 +18,7 @@ use pulsar_scene_model::world_ext::SceneWorldExt;
 use pulsar_scenedb::{Entity, World};
 use ui_level_editor::commands::{ComponentData, SceneCommand, TypedComponent, execute_command};
 use ui_level_editor::extend::add_object;
-use ui_level_editor::scene_edit::{ObjectType, Transform, components::get_components};
+use ui_level_editor::scene_edit::{ObjectType, Transform, components::get_components, objects};
 use ui_level_editor::{LevelEditorState, commands::CommandResult};
 
 use crate::state::GeometryStateExt as _;
@@ -208,6 +211,27 @@ fn hide(list: &mut [Target], state: &LevelEditorState) {
     }
 }
 
+/// Whether the object is a sublevel's content, which only that level's own file
+/// changes.
+pub fn in_sublevel(state: &LevelEditorState, target: &Target) -> bool {
+    engine_backend::scene::level_instances::is_member(&state.scene.world(), target.owner)
+}
+
+/// Whether an object stands under `id` that is not named in `among`.
+pub fn has_others_under(state: &LevelEditorState, id: &str, among: &[String]) -> bool {
+    let world = state.scene.world();
+    objects::get_object(&world, id).is_some_and(|object| {
+        object.children.iter().any(|child| {
+            !among.contains(child)
+                && world.entity_for(child).is_some_and(|it| {
+                    world
+                        .get::<engine_backend::scene::level_instances::InternalPart>(it)
+                        .is_none()
+                })
+        })
+    })
+}
+
 /// Whether the object holds a geometry component.
 pub fn is_geometry(world: &World, entity: Entity) -> bool {
     pulsar_scene_model::attachments::enabled_components::<GeometryComponent>(world)
@@ -246,15 +270,15 @@ pub fn named(state: &LevelEditorState, ids: &[String]) -> Vec<Target> {
     list
 }
 
-fn component_index(state: &LevelEditorState, id: &str) -> Option<usize> {
-    get_components(&state.scene.world(), id)
+pub(crate) fn component_index(world: &World, id: &str) -> Option<usize> {
+    get_components(world, id)
         .iter()
         .position(|c| c.class_name == GEOMETRY_CLASS_NAME)
 }
 
 /// Writes a new component value, as one undo step.
 pub fn write(state: &mut LevelEditorState, id: &str, component: GeometryComponent) -> bool {
-    let Some(index) = component_index(state, id) else {
+    let Some(index) = component_index(&state.scene.world(), id) else {
         return false;
     };
     execute_command(
@@ -274,27 +298,57 @@ pub fn with_shape(
     component: &GeometryComponent,
     shape: &Shape,
 ) -> Result<GeometryComponent, String> {
+    saved(component, shape).map_err(|e| e.to_string())
+}
+
+/// [`with_shape`], with the refusal of a shape that cannot be saved.
+pub fn saved(component: &GeometryComponent, shape: &Shape) -> Result<GeometryComponent, Refusal> {
     let mut shape = shape.clone();
     crate::hotspots::keep_fitted(component, &mut shape);
     let mut next = component.clone();
-    next.geometry = shape.save().map_err(|e| e.to_string())?;
+    next.geometry = shape
+        .save()
+        .map_err(|SaveError::Invalid(refusal)| refusal)?;
     next.shape.clear();
     Ok(next)
 }
 
-/// Applies `op` to the object's shape and writes it, as one undo step.
-pub fn edit(state: &mut LevelEditorState, id: &str, op: &Operation) -> Result<(), Refusal> {
+/// Applies `op` to the object's shape and writes it, as one undo step. Says
+/// whether the level changed; a shape too large to save is refused.
+pub fn edit(state: &mut LevelEditorState, id: &str, op: &Operation) -> Result<bool, Refusal> {
     let Some(target) = find(state, id) else {
-        return Ok(());
+        return Ok(false);
     };
     let applied = apply(&target.shape, op)?;
-    match with_shape(&target.component, &applied.shape) {
-        Ok(next) => {
-            write(state, id, next);
-        }
-        Err(error) => tracing::warn!("geometry `{id}`: {error}"),
-    }
-    Ok(())
+    let next = saved(&target.component, &applied.shape)?;
+    Ok(write(state, id, next))
+}
+
+/// Cuts `opening`, in the world's space, through every wall of `targets` behind
+/// it. Gives the shapes that changed, by their index in `targets`.
+pub fn cut(targets: &[Target], opening: &Opening) -> Result<Vec<(usize, Shape)>, Refusal> {
+    let shapes: Vec<(&Shape, Placement)> = targets
+        .iter()
+        .map(|t| {
+            let rotation = DMat3::from_cols(
+                t.matrix.x_axis.truncate().normalize_or_zero(),
+                t.matrix.y_axis.truncate().normalize_or_zero(),
+                t.matrix.z_axis.truncate().normalize_or_zero(),
+            );
+            (
+                &*t.shape,
+                Placement {
+                    rotation: rotation.to_cols_array_2d(),
+                    origin: t.matrix.w_axis.truncate().to_array(),
+                },
+            )
+        })
+        .collect();
+    Ok(cut_opening(&shapes, opening)?
+        .into_iter()
+        .enumerate()
+        .filter(|(i, shape)| *shape != *targets[*i].shape)
+        .collect())
 }
 
 /// Adds a geometry object at `position` turned by `rotation`.

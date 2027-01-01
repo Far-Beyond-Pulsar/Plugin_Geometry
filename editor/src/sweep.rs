@@ -42,11 +42,11 @@ fn sample(curve: &Curve<'_>) -> Vec<DVec3> {
         .collect()
 }
 
-/// The selected spline object's path in the world.
-fn spline_path(state: &LevelEditorState) -> Option<(Vec<DVec3>, bool)> {
-    let id = state.scene.selected_object()?;
+/// The path in the world of the spline on the object `id`, and whether it is
+/// closed.
+fn spline_path(state: &LevelEditorState, id: &str) -> Option<(Vec<DVec3>, bool)> {
     let world = state.scene.world();
-    let entity = pulsar_scene_model::world_ext::SceneWorldExt::entity_for(&*world, &id)?;
+    let entity = pulsar_scene_model::world_ext::SceneWorldExt::entity_for(&*world, id)?;
     let splines = SplineCurve::resolve()?;
     let spline = splines.on(&world, entity)?;
     let curve = Curve {
@@ -91,20 +91,33 @@ pub fn shape_along(path: &[DVec3], closed: bool, width: f32, height: f32) -> Res
     sweep(&profile, &local, closed).map_err(|e| e.to_string())
 }
 
+/// A profile swept along the spline on the object `id`, and where it stands.
+pub fn component_along(
+    state: &LevelEditorState,
+    id: &str,
+    width: f32,
+    height: f32,
+) -> Result<(GeometryComponent, [f64; 3]), String> {
+    let (path, closed) =
+        spline_path(state, id).ok_or_else(|| t!("Geometry.Needs.Spline").to_string())?;
+    let shape = shape_along(&path, closed, width, height)?;
+    let component = GeometryComponent {
+        geometry: shape.save().map_err(|e| e.to_string())?,
+        ..GeometryComponent::default()
+    };
+    Ok((component, path[0].to_array()))
+}
+
 /// Adds the swept shape for the selected spline.
 pub fn create(state: &mut LevelEditorState) {
     let numbers = state.geometry().numbers;
-    let result = spline_path(state)
+    let result = state
+        .scene
+        .selected_object()
         .ok_or_else(|| t!("Geometry.Needs.Spline").to_string())
-        .and_then(|(path, closed)| {
-            let shape = shape_along(&path, closed, numbers.sweep_width, numbers.height)?;
-            let component = GeometryComponent {
-                geometry: shape.save().map_err(|e| e.to_string())?,
-                ..GeometryComponent::default()
-            };
-            let at = path[0].to_array();
+        .and_then(|id| component_along(state, &id, numbers.sweep_width, numbers.height))
+        .map(|(component, at)| {
             target::create(state, &t!("Geometry.Name.sweep"), component, at, [0.0; 3]);
-            Ok(())
         });
     state.geometry_mut().message = result.err();
 }
