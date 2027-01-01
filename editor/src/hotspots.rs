@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use ui_common::document_io::Seen;
 
 use geometry_api::{
     HOTSPOT_EXTENSION, HotspotSheet, MaterialEntry, format_materials, out_of_date, refit,
@@ -271,6 +272,9 @@ struct HotspotEditor {
     height: Entity<InputState>,
     shown: Option<usize>,
     _subscriptions: Vec<Subscription>,
+    /// What the file held when it was last read or written here.
+    seen: Seen,
+    me: WeakEntity<Self>,
 }
 
 impl HotspotEditor {
@@ -280,11 +284,14 @@ impl HotspotEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let seen = Seen::default();
+        let noted = seen.clone();
         let loading = document_io::read_in(
             window,
             cx,
             &path,
-            |path| {
+            move |path| {
+                noted.note_file(path);
                 engine_fs::virtual_fs::read_file(path)
                     .map_err(|e| e.to_string())
                     .and_then(|b| {
@@ -319,6 +326,8 @@ impl HotspotEditor {
             })
             .into();
         Self {
+            seen,
+            me: cx.weak_entity(),
             path,
             project,
             sheet: HotspotSheet::default(),
@@ -376,18 +385,31 @@ impl HotspotEditor {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
+        // How it went is in the panel.
+        drop(self.save_then(false, cx));
+    }
+
+    /// With `keep_theirs`, a file someone else wrote since it was read is not
+    /// replaced.
+    fn save_then(&mut self, keep_theirs: bool, cx: &mut Context<Self>) -> Task<Result<(), String>> {
         if self.loading.is_some() {
-            return;
+            return Task::ready(Err("the sheet is still being read".to_owned()));
         }
         self.take_fields(cx);
         let written = self.sheet.clone();
         let text = written.save();
-        document_io::write(
+        let seen = self.seen.clone();
+        document_io::write_then(
             cx,
             self.path.clone(),
             move |path| {
+                if keep_theirs {
+                    seen.check(path, text.as_bytes())?;
+                }
                 engine_fs::virtual_fs::write_file_atomically(path, text.as_bytes())
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| e.to_string())?;
+                seen.note(text.as_bytes());
+                Ok(())
             },
             move |this: &mut Self, result, cx| {
                 match result {
@@ -399,11 +421,11 @@ impl HotspotEditor {
                         this.image_of = None;
                         forget_sheets();
                     }
-                    Err(error) => this.error = Some(error),
+                    Err(error) => this.error = Some(error.clone()),
                 }
                 cx.notify();
             },
-        );
+        )
     }
 
     /// Look the material's picture up in a task when the material changed.
@@ -470,6 +492,19 @@ impl Panel for HotspotEditor {
 
     fn panel_file_path(&self, _: &App) -> Option<PathBuf> {
         Some(self.path.clone())
+    }
+
+    fn tab_unsaved(&self, _: &App) -> bool {
+        self.dirty
+    }
+
+    // Text still in a field is taken by the save.
+    fn can_save_tab(&self, _: &App) -> bool {
+        self.loading.is_none()
+    }
+
+    fn save_tab(&mut self, _: &mut Window, cx: &mut App) -> ui::dock::SaveTab {
+        document_io::save_later(self.me.clone(), cx, |editor, cx| editor.save_then(true, cx))
     }
 
     fn title(&self, _: &Window, _: &App) -> AnyElement {
