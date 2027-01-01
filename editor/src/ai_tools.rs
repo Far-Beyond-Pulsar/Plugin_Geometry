@@ -46,7 +46,7 @@ fn described(target: &Target) -> Value {
 }
 
 /// List the level's geometry objects.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_list_geometry(ctx: &ToolContext) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();
@@ -58,7 +58,7 @@ pub fn level_editor_list_geometry(ctx: &ToolContext) -> Result<Value> {
 ///
 /// # Arguments
 /// * `id` - The object's id.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_get_geometry(ctx: &ToolContext, id: String) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();
@@ -77,7 +77,7 @@ pub fn level_editor_get_geometry(ctx: &ToolContext, id: String) -> Result<Value>
 ///   {"kind":"prism","points":[[x,z],..],"height":..}.
 /// * `position` - Where the middle of its base goes.
 /// * `name` - The object's name.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_create_geometry(
     ctx: &ToolContext,
     shape: Value,
@@ -107,7 +107,7 @@ pub fn level_editor_create_geometry(
 /// * `operation` - The operation, such as {"MoveFaces":{"faces":[1],"offset":[0,1,0]}},
 ///   {"Hollow":{"thickness":0.2}} or
 ///   {"Opening":{"corner":[..],"across":[..],"up":[..],"depth":1}}.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_edit_geometry(
     ctx: &ToolContext,
     id: String,
