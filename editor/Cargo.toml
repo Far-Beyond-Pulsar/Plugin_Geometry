@@ -35,7 +35,6 @@ meshes_component = { path = "../../meshes/component", default-features = false, 
 helio-mesh-api = { workspace = true }
 tool_registry = { workspace = true }
 tool_registry_macros = { workspace = true }
-image = { workspace = true }
 anyhow = { workspace = true }
 serde_json = { workspace = true }
 parking_lot = { workspace = true }

@@ -24,11 +24,7 @@ pulsar_plugins = { workspace = true }
 geometry_component = { path = "component", default-features = false }
 geometry_editor = { workspace = true, optional = true }
 engine_backend = { path = "../../../crates/core/engine_backend", default-features = false }
-pulsar_world_registry = { workspace = true }
 ui_level_editor = { workspace = true, optional = true }
-
-[dev-dependencies]
-pulsar_scenedb = { workspace = true }
 
 [lints]
 workspace = true
