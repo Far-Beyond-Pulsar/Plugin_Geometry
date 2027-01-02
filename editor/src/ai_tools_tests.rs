@@ -212,3 +212,36 @@ fn dress_actions_parse() {
         MaterialEntry::blockout(4).material
     );
 }
+
+#[test]
+fn a_material_folder_and_a_material_file_are_materials() {
+    use engine_fs::virtual_fs;
+
+    let project =
+        std::env::temp_dir().join(format!("pulsar-geometry-materials-{}", std::process::id()));
+    let _ = virtual_fs::delete_path(&project);
+    let write = |path: &str| {
+        let full = project.join(path);
+        virtual_fs::create_dir_all(full.parent().unwrap()).unwrap();
+        virtual_fs::write_file_atomically(&full, b"{}").unwrap();
+    };
+    write(&format!("materials/Gold.material/{SHADER_GRAPH_FILE}"));
+    write("materials/Brick.mat");
+    write("materials/Empty.material/notes.txt");
+    write("materials/Folder.png/notes.txt");
+
+    for path in ["materials/Gold.material", "materials/Brick.mat"] {
+        let entry = project_material(&project, path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(entry.material, path);
+    }
+    for path in [
+        "materials/Empty.material",
+        "materials/Folder.png",
+        "materials/Gone.material",
+        "../Gold.material",
+    ] {
+        assert!(project_material(&project, path).is_err(), "{path}");
+    }
+
+    virtual_fs::delete_path(&project).unwrap();
+}

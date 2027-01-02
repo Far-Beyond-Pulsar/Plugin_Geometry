@@ -13,6 +13,7 @@ provides = [
 requires = [
     { id = "pulsar.meshes.classes" },
     { id = "pulsar.meshes.api" },
+    { id = "pulsar.materials.api", optional = true },
     { id = "pulsar.physics.classes", optional = true },
     { id = "pulsar.physics.api", optional = true },
     { id = "pulsar.splines.classes", optional = true },

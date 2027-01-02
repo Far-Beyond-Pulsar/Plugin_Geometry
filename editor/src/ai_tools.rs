@@ -9,6 +9,7 @@ use engine_fs::project_path::{Access, in_project};
 use geometry_api::{BLOCKOUT_PREFIX, MaterialEntry};
 use geometry_component::GeometryComponent;
 use geometry_kernel::{Alignment, FaceId, Opening, Operation, Primitive};
+use helio_mats::asset::SHADER_GRAPH_FILE;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tool_registry::ToolContext;
@@ -301,8 +302,26 @@ struct DressTarget {
     faces: Vec<FaceId>,
 }
 
-/// The extensions a shape's material slot can name: a material or an image.
+/// The extensions of the files a shape's material slot can name: a surface
+/// document or an image.
 const MATERIAL_FILES: [&str; 7] = ["mat", "png", "jpg", "jpeg", "tga", "bmp", "webp"];
+
+/// The extension of a shader-graph material, which is a folder holding its
+/// graph.
+const MATERIAL_FOLDER: &str = "material";
+
+/// Whether `path` is something a material slot can name. Reads the disk.
+fn is_material(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    if ext.eq_ignore_ascii_case(MATERIAL_FOLDER) {
+        engine_fs::virtual_fs::is_file(&path.join(SHADER_GRAPH_FILE))
+    } else {
+        MATERIAL_FILES.iter().any(|m| ext.eq_ignore_ascii_case(m))
+            && engine_fs::virtual_fs::is_file(path)
+    }
+}
 
 /// The blockout colour or the file of the project `named` stands for, as a slot
 /// saves it. Reads the disk: not while the level is locked.
@@ -326,13 +345,13 @@ fn material_entry(named: &MaterialRef) -> Result<MaterialEntry> {
     let project = engine_state::get_project_path()
         .map(PathBuf::from)
         .ok_or_else(|| anyhow!("No project is open"))?;
-    let found = in_project(&project, Path::new(text), Access::Read)?;
-    let is_material = found
-        .path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| MATERIAL_FILES.iter().any(|m| e.eq_ignore_ascii_case(m)));
-    if !is_material || !engine_fs::virtual_fs::is_file(&found.path) {
+    project_material(&project, text)
+}
+
+/// The material or image at `text` in `project`.
+fn project_material(project: &Path, text: &str) -> Result<MaterialEntry> {
+    let found = in_project(project, Path::new(text), Access::Read)?;
+    if !is_material(&found.path) {
         bail!("The project has no material '{text}'");
     }
     Ok(MaterialEntry {
@@ -380,7 +399,7 @@ fn usable(a: &Alignment) -> bool {
 /// # Arguments
 /// * `action` - One of:
 ///   {"material":M} puts M on the faces. M is a blockout colour 1 to 9 or a
-///   material or image path in the project, such as "materials/Brick.mat".
+///   material or image path in the project, such as "materials/Brick.material".
 ///   {"replace_material":{"from":M,"to":M}} replaces one material with another on
 ///   the targets, or over the whole level (locked objects left) with no targets.
 ///   {"texture":NAME} with NAME one of fit, justify_left, justify_centre,
