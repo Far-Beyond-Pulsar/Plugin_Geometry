@@ -6,9 +6,11 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod ai_tools;
+pub mod combine;
 pub mod commands;
 pub mod create;
 pub mod drag;
+pub mod dress;
 pub mod export;
 pub mod handle;
 pub mod hotspots;

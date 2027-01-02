@@ -271,7 +271,9 @@ pub fn moved(state: &mut LevelEditorState, entity: Entity, before: &TransformVal
             Some((d.target.id.clone(), component))
         })
         .collect();
-    commands::write_components(state, "move", writes, Vec::new());
+    if let Err(error) = commands::write_components(state, "move", writes, Vec::new()) {
+        state.geometry_mut().message = Some(error);
+    }
     commands::prune_selection(state);
     state.geometry_mut().handle_extrude = false;
     // Back onto the elements as they are now.

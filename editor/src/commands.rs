@@ -2,19 +2,18 @@
 //! it can be used, and what it does. The panel, the context menu, the search
 //! list, the keys and the assistant all go through it.
 
-use geometry_api::{MaterialEntry, format_materials, slot_of};
-use geometry_component::GeometryComponent;
-use geometry_kernel::{
-    Operation, Shape, VertexId, align_to_world, apply, edge_loop, edge_ring, fit, flat_group,
-    follow, grow, justify, nudge, rotate_uv, scale_uv, wrap,
-};
+use geometry_api::MaterialEntry;
+use geometry_component::{GEOMETRY_CLASS_NAME, GeometryComponent};
+use geometry_kernel::{Operation, Shape, VertexId, edge_loop, edge_ring, flat_group, grow};
 use rust_i18n::t;
 use ui_level_editor::LevelEditorState;
 use ui_level_editor::commands::{CommandResult, SceneCommand, execute_command};
 use ui_level_editor::extend::ExtensionCommand;
+use ui_level_editor::scene_edit::{ObjectType, SceneObjectData, Transform, components, objects};
 
 use crate::state::{Element, Elements, GeometryStateExt as _};
 use crate::target::{self, Target};
+use crate::{combine, dress};
 
 /// What an operation needs selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,6 +184,11 @@ pub fn label(id: &str) -> String {
     crate::text(format!("Geometry.Command.{id}"))
 }
 
+/// The name a new object of `kind` gets.
+pub fn label_name(kind: &str) -> String {
+    crate::text(format!("Geometry.Name.{kind}"))
+}
+
 /// How much is selected, for whether an operation can run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Selected {
@@ -272,7 +276,7 @@ pub fn run(state: &mut LevelEditorState, command: Command) {
 /// The elements of one object, and the faces its refusal named.
 fn apply_to(state: &mut LevelEditorState, id: &str, op: &Operation) -> Result<(), String> {
     match target::edit(state, id, op) {
-        Ok(()) => Ok(()),
+        Ok(_) => Ok(()),
         Err(refusal) => {
             state.geometry_mut().faults =
                 refusal.faces.iter().map(|&f| (id.to_string(), f)).collect();
@@ -281,14 +285,40 @@ fn apply_to(state: &mut LevelEditorState, id: &str, op: &Operation) -> Result<()
     }
 }
 
-/// Edits several shapes and writes them in one undo step.
+/// An object to add: its name, shape, place and parent.
+pub struct NewShape {
+    pub name: String,
+    pub component: GeometryComponent,
+    pub transform: Transform,
+    pub parent: Option<String>,
+}
+
+/// What one write changed, by object id.
+#[derive(Debug, Default)]
+pub struct Written {
+    pub changed: Vec<String>,
+    pub made: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+/// Several shapes written, added and removed as one undo step.
+#[derive(Default)]
+pub struct Shapes {
+    pub writes: Vec<(String, GeometryComponent)>,
+    pub add: Vec<NewShape>,
+    pub remove: Vec<String>,
+    /// Objects whose own scale changes with their shape.
+    pub scales: Vec<(String, [f32; 3])>,
+    /// Select what is added, as a button does. A tool leaves the selection.
+    pub select_added: bool,
+}
+
+/// Why a step that changed nothing changed nothing.
+const NOTHING_CHANGED: &str = "Nothing changed";
+
 struct WriteShapes {
     label: String,
-    writes: Vec<(String, GeometryComponent)>,
-    add: Vec<(String, GeometryComponent, [f64; 3], [f32; 3])>,
-    remove: Vec<String>,
-    /// Objects whose own scale changes with their shape.
-    scales: Vec<(String, [f32; 3])>,
+    shapes: Shapes,
 }
 
 impl ExtensionCommand for WriteShapes {
@@ -296,42 +326,104 @@ impl ExtensionCommand for WriteShapes {
         self.label.clone()
     }
 
-    fn scope(&self, _world: &pulsar_scenedb::World) -> Vec<String> {
-        self.writes
+    // An object that goes takes what is under it, so the capture names the
+    // top one: a restore then brings a parent back before its children.
+    fn scope(&self, world: &pulsar_scenedb::World) -> Vec<String> {
+        self.shapes
+            .writes
             .iter()
             .map(|(id, _)| id.clone())
-            .chain(self.remove.iter().cloned())
+            .chain(objects::top_level(world, &self.shapes.remove))
             .collect()
     }
 
+    // Writes the world directly: a command run from here would record an undo
+    // step of its own beside this one.
     fn apply(self: Box<Self>, state: &mut LevelEditorState) -> CommandResult {
-        let mut ids = Vec::new();
-        for (id, component) in self.writes {
-            if target::write(state, &id, component) {
+        let shapes = self.shapes;
+        let mut ids: Vec<String> = Vec::new();
+        {
+            let mut world = state.scene.world_mut();
+            // Added first: a shape that cannot be added leaves the others as
+            // they are, so a detach never loses the faces it takes.
+            for new in shapes.add {
+                let data = SceneObjectData {
+                    id: String::new(),
+                    name: new.name,
+                    object_type: ObjectType::Empty,
+                    transform: new.transform,
+                    visible: true,
+                    locked: false,
+                    parent: None,
+                    children: vec![],
+                    scene_path: String::new(),
+                    props: Default::default(),
+                    component_instances: None,
+                };
+                let id = objects::add_object(&mut world, data, new.parent);
+                if id.is_empty() {
+                    for added in &ids {
+                        objects::remove_object(&mut world, added);
+                    }
+                    return CommandResult::noop("The new object could not be added");
+                }
+                components::add_component_value(
+                    &mut world,
+                    &id,
+                    GEOMETRY_CLASS_NAME,
+                    Some(Box::new(new.component)),
+                );
                 ids.push(id);
             }
+            if shapes.select_added
+                && let Some(last) = ids.last()
+            {
+                objects::select_object(&mut world, Some(last));
+            }
+            for (id, component) in shapes.writes {
+                let Some(instance) = target::component_index(&world, &id)
+                    .and_then(|index| components::instance_at(&world, &id, index))
+                else {
+                    continue;
+                };
+                let Some(mut slot) = world.get_mut::<GeometryComponent>(instance) else {
+                    continue;
+                };
+                if slot.geometry != component.geometry
+                    || slot.materials != component.materials
+                    || slot.shape != component.shape
+                    || slot.convex != component.convex
+                {
+                    *slot = component;
+                    ids.push(id);
+                }
+            }
+            for (id, scale) in shapes.scales {
+                objects::set_transform(&world, &id, None, None, Some(scale));
+            }
+            let mut selected = objects::selected_object_ids(&world);
+            let before = selected.len();
+            for id in objects::top_level(&world, &shapes.remove) {
+                objects::remove_object(&mut world, &id);
+            }
+            // One that was under another went with it.
+            for id in shapes.remove {
+                if objects::get_object(&world, &id).is_none() {
+                    selected.retain(|s| *s != id);
+                    ids.push(id);
+                }
+            }
+            if selected.len() != before {
+                objects::select_objects(&mut world, &selected);
+            }
         }
-        for (name, component, position, rotation) in self.add {
-            ids.extend(target::create(state, &name, component, position, rotation).affected_ids);
-        }
-        for (id, scale) in self.scales {
-            execute_command(
-                state,
-                SceneCommand::SetTransform {
-                    id,
-                    position: None,
-                    rotation: None,
-                    scale: Some(scale),
-                },
-            );
-        }
-        for id in self.remove {
-            ids.extend(execute_command(state, SceneCommand::RemoveObject { id }).affected_ids);
+        if !ids.is_empty() {
+            state.scene.bump_revision(true);
         }
         CommandResult {
             changed: !ids.is_empty(),
             affected_ids: ids,
-            no_op_reason: "Nothing changed",
+            no_op_reason: NOTHING_CHANGED,
         }
     }
 
@@ -340,89 +432,68 @@ impl ExtensionCommand for WriteShapes {
     }
 }
 
-fn write_all(
+/// Writes `shapes` as one undo step named `label`.
+pub fn write_all(
     state: &mut LevelEditorState,
     label: &str,
-    writes: Vec<(String, GeometryComponent)>,
-    add: Vec<(String, GeometryComponent, [f64; 3], [f32; 3])>,
-    remove: Vec<String>,
-) {
-    if writes.is_empty() && add.is_empty() && remove.is_empty() {
-        return;
+    shapes: Shapes,
+) -> Result<Written, String> {
+    if shapes.writes.is_empty() && shapes.add.is_empty() && shapes.remove.is_empty() {
+        return Ok(Written::default());
     }
-    execute_command(
+    let writes: Vec<String> = shapes.writes.iter().map(|(id, _)| id.clone()).collect();
+    let remove = shapes.remove.clone();
+    let result = execute_command(
         state,
         SceneCommand::Extension(Box::new(WriteShapes {
             label: label.to_string(),
-            writes,
-            add,
-            remove,
-            scales: Vec::new(),
+            shapes,
         })),
     );
+    if !result.changed && result.no_op_reason != NOTHING_CHANGED {
+        return Err(result.no_op_reason.to_string());
+    }
+    let mut written = Written::default();
+    for id in result.affected_ids {
+        if writes.contains(&id) {
+            written.changed.push(id);
+        } else if remove.contains(&id) {
+            written.removed.push(id);
+        } else {
+            written.made.push(id);
+        }
+    }
+    Ok(written)
 }
 
 /// Writes several components and adds objects as one undo step named by the
-/// command `label`.
+/// command `label`, selecting what it adds.
 pub fn write_components(
     state: &mut LevelEditorState,
     label_id: &str,
     writes: Vec<(String, GeometryComponent)>,
     add: Vec<(String, GeometryComponent, [f64; 3], [f32; 3])>,
-) {
-    write_all(state, &label(label_id), writes, add, Vec::new());
-}
-
-/// Takes the size the object is shown at, a scaled parent's included, into the
-/// corners, and scales the object back so that it is shown the same and a
-/// metre of the shape is a metre.
-fn apply_scale(state: &mut LevelEditorState) -> Result<(), String> {
-    let mut writes = Vec::new();
-    let mut scales = Vec::new();
-    for target in target::selected(state) {
-        if target.locked || !target.is_scaled() {
-            continue;
-        }
-        let shown = target.world_scale();
-        if shown.iter().any(|s| *s < 1e-4) {
-            continue;
-        }
-        let Some(own) = state
-            .scene
-            .world()
-            .get::<engine_backend::scene::Transform>(target.owner)
-            .map(|t| t.load().scale)
-        else {
-            continue;
-        };
-        let op = Operation::Transform {
-            vertices: target.shape.vertices().keys().copied().collect(),
-            pivot: [0.0; 3],
-            scale: shown.map(|s| s as f32),
-            rotation: [0.0; 3],
-            offset: [0.0; 3],
-        };
-        let shape = apply(&target.shape, &op).map_err(|e| e.to_string())?.shape;
-        writes.push((
-            target.id.clone(),
-            target::with_shape(&target.component, &shape)?,
-        ));
-        scales.push((target.id, std::array::from_fn(|i| own[i] / shown[i] as f32)));
-    }
-    if writes.is_empty() {
-        return Ok(());
-    }
-    execute_command(
-        state,
-        SceneCommand::Extension(Box::new(WriteShapes {
-            label: label("apply_scale"),
-            writes,
-            add: Vec::new(),
-            remove: Vec::new(),
-            scales,
-        })),
-    );
-    Ok(())
+) -> Result<(), String> {
+    let add = add
+        .into_iter()
+        .map(|(name, component, position, rotation)| NewShape {
+            name,
+            component,
+            transform: Transform {
+                position,
+                rotation,
+                scale: [1.0; 3],
+            },
+            parent: None,
+        })
+        .collect();
+    let shapes = Shapes {
+        writes,
+        add,
+        select_added: true,
+        ..Shapes::default()
+    };
+    write_all(state, &label(label_id), shapes).map(|_| ())
 }
 
 /// The edges of a selection, or of the selected faces.
@@ -475,7 +546,10 @@ fn run_inner(state: &mut LevelEditorState, command: Command) -> Result<(), Strin
         }
         Command::ApplyHotspot => return crate::hotspots::apply_selected(state),
         Command::Refit => return crate::hotspots::refit_level(state),
-        Command::ApplyScale => return apply_scale(state),
+        Command::ApplyScale => {
+            let targets = target::selected(state);
+            return combine::apply_scale(state, &targets).map(|_| ());
+        }
         Command::ConvexCollision => {
             let writes = target::selected(state)
                 .into_iter()
@@ -486,8 +560,7 @@ fn run_inner(state: &mut LevelEditorState, command: Command) -> Result<(), Strin
                     (t.id, component)
                 })
                 .collect();
-            write_components(state, "convex_collision", writes, Vec::new());
-            return Ok(());
+            return write_components(state, "convex_collision", writes, Vec::new());
         }
         _ => {}
     }
@@ -644,74 +717,15 @@ fn texture(
     faces: &[geometry_kernel::FaceId],
     command: Command,
 ) -> Result<(), String> {
-    let mut shape = (*target.shape).clone();
-    let copied = state.geometry().copied;
-    let step = 0.25;
-    match command {
-        Command::Wrap => {
-            for pair in faces.windows(2) {
-                wrap(&mut shape, pair[0], pair[1]);
-            }
-        }
-        Command::FollowQuads => {
-            if let Some(&first) = faces.first() {
-                follow(&mut shape, first, faces);
-            }
-        }
-        _ => {
-            for &face in faces {
-                match command {
-                    Command::Fit => fit(&mut shape, face, [1.0, 1.0]),
-                    Command::JustifyLeft => justify(&mut shape, face, Some(0.0), None),
-                    Command::JustifyCentre => justify(&mut shape, face, Some(0.5), Some(0.5)),
-                    Command::JustifyRight => justify(&mut shape, face, Some(1.0), None),
-                    Command::AlignWorld => align_to_world(&mut shape, face),
-                    Command::RotateTexture => rotate_uv(&mut shape, face, 90.0),
-                    Command::ScaleTextureUp => scale_uv(&mut shape, face, [2.0, 2.0]),
-                    Command::ScaleTextureDown => scale_uv(&mut shape, face, [0.5, 0.5]),
-                    Command::NudgeLeft => nudge(&mut shape, face, [-step, 0.0]),
-                    Command::NudgeRight => nudge(&mut shape, face, [step, 0.0]),
-                    Command::NudgeUp => nudge(&mut shape, face, [0.0, -step]),
-                    Command::NudgeDown => nudge(&mut shape, face, [0.0, step]),
-                    Command::ApplyAlignment => shape.set_alignment(face, copied),
-                    _ => false,
-                };
-            }
-        }
-    }
-    let mut next = target::with_shape(&target.component, &shape)?;
-    // Only the textures changed, so the primitive's numbers still hold.
-    next.shape.clone_from(&target.component.shape);
-    if command == Command::ApplyAlignment
-        && let Some(entry) = state.geometry().copied_material
-    {
-        set_face_material(&mut next, &mut shape, faces, &entry)?;
-    }
+    let tool = state.geometry();
+    let (next, _) = dress::textured(
+        target,
+        faces,
+        command,
+        tool.copied,
+        tool.copied_material.as_ref(),
+    )?;
     target::write(state, &target.id, next);
-    Ok(())
-}
-
-/// Gives `faces` the material, adding its slot if the shape has none.
-fn set_face_material(
-    component: &mut GeometryComponent,
-    shape: &mut Shape,
-    faces: &[geometry_kernel::FaceId],
-    entry: &MaterialEntry,
-) -> Result<(), String> {
-    let mut list = component.material_entries();
-    let slot = slot_of(&mut list, entry);
-    let next = apply(
-        shape,
-        &Operation::SetMaterial {
-            faces: faces.to_vec(),
-            material: slot,
-        },
-    )
-    .map_err(|e| e.to_string())?
-    .shape;
-    *shape = next;
-    component.geometry = shape.save().map_err(|e| e.to_string())?;
-    component.materials = format_materials(&list);
     Ok(())
 }
 
@@ -726,22 +740,25 @@ pub fn assign_material(state: &mut LevelEditorState, entry: &MaterialEntry) -> R
             _ if tool.element == Element::Object => target.shape.faces().keys().copied().collect(),
             _ => continue,
         };
-        let mut component = target.component.clone();
-        let mut shape = (*target.shape).clone();
-        set_face_material(&mut component, &mut shape, &faces, entry)?;
+        let component = dress::with_material(&target, &faces, entry)?;
         writes.push((target.id, component));
     }
     if writes.is_empty() {
         return Err(t!("Geometry.Needs.Faces").to_string());
     }
-    write_all(
-        state,
-        &t!("Geometry.Command.material"),
+    write_labelled(state, &t!("Geometry.Command.material"), writes)
+}
+
+fn write_labelled(
+    state: &mut LevelEditorState,
+    label: &str,
+    writes: Vec<(String, GeometryComponent)>,
+) -> Result<(), String> {
+    let shapes = Shapes {
         writes,
-        Vec::new(),
-        Vec::new(),
-    );
-    Ok(())
+        ..Shapes::default()
+    };
+    write_all(state, label, shapes).map(|_| ())
 }
 
 /// Replaces the material of the first selected face with the copied one, over
@@ -767,32 +784,8 @@ fn replace_material(state: &mut LevelEditorState) -> Result<(), String> {
     } else {
         target::all(state)
     };
-    let writes: Vec<_> = targets
-        .into_iter()
-        .filter_map(|target| {
-            let mut list = target.materials();
-            let mut found = false;
-            for entry in &mut list {
-                if entry.material == from.material {
-                    *entry = with.clone();
-                    found = true;
-                }
-            }
-            found.then(|| {
-                let mut component = target.component.clone();
-                component.materials = format_materials(&list);
-                (target.id, component)
-            })
-        })
-        .collect();
-    write_all(
-        state,
-        &t!("Geometry.Command.replace_material"),
-        writes,
-        Vec::new(),
-        Vec::new(),
-    );
-    Ok(())
+    let writes = dress::replaced(&targets, &from.material, &with);
+    write_labelled(state, &t!("Geometry.Command.replace_material"), writes)
 }
 
 fn copy(state: &mut LevelEditorState) {
@@ -851,69 +844,8 @@ fn select_more(state: &mut LevelEditorState, command: Command) {
 
 fn join(state: &mut LevelEditorState) -> Result<(), String> {
     let targets = target::selected(state);
-    let [first, rest @ ..] = &targets[..] else {
-        return Err(t!("Geometry.Needs.Objects").to_string());
-    };
-    let mut shape = (*first.shape).clone();
-    let mut materials = first.materials();
-    for other in rest {
-        // The other shape in the first's space.
-        let into = first.matrix.inverse() * other.matrix;
-        let mut moved = (*other.shape).clone();
-        let slots: Vec<u16> = other
-            .materials()
-            .iter()
-            .map(|m| slot_of(&mut materials, m))
-            .collect();
-        moved = moved.placed(into.to_cols_array_2d(), &slots);
-        shape.join(&moved);
-    }
-    shape.validate().map_err(|e| e.to_string())?;
-    let mut component = target::with_shape(&first.component, &shape)?;
-    component.materials = format_materials(&materials);
-    let remove = rest.iter().map(|t| t.id.clone()).collect();
-    write_all(
-        state,
-        &t!("Geometry.Command.join"),
-        vec![(first.id.clone(), component)],
-        Vec::new(),
-        remove,
-    );
+    combine::join(state, &targets)?;
     state.geometry_mut().selection.clear();
-    Ok(())
-}
-
-/// Takes `faces` of `target` into a new object standing where it does.
-fn take_out(
-    state: &mut LevelEditorState,
-    target: &Target,
-    faces: &[geometry_kernel::FaceId],
-    label: &str,
-) -> Result<(), String> {
-    let (rest, taken) = target.shape.detach(faces);
-    if rest.faces().is_empty() || taken.faces().is_empty() {
-        return Err(t!("Geometry.Needs.SomeFaces").to_string());
-    }
-    let kept = target::with_shape(&target.component, &rest)?;
-    let new = target::with_shape(&target.component, &taken)?;
-    let world = state.scene.world();
-    let object = ui_level_editor::scene_edit::objects::get_all_objects(&world)
-        .into_iter()
-        .find(|o| o.id == target.id);
-    drop(world);
-    let object = object.ok_or_else(|| t!("Geometry.Needs.Object").to_string())?;
-    write_all(
-        state,
-        label,
-        vec![(target.id.clone(), kept)],
-        vec![(
-            format!("{} part", object.name),
-            new,
-            object.transform.position,
-            object.transform.rotation,
-        )],
-        Vec::new(),
-    );
     Ok(())
 }
 
@@ -928,38 +860,17 @@ fn detach(state: &mut LevelEditorState) -> Result<(), String> {
             })?
         })
         .ok_or_else(|| t!("Geometry.Needs.Faces").to_string())?;
-    take_out(state, &target, &faces, &t!("Geometry.Command.detach"))?;
+    combine::detach(state, &target, &faces, true)?;
     state.geometry_mut().selection.clear();
     Ok(())
 }
 
-/// Halves a shape that is getting full, by where its faces are along its
-/// longest side.
 fn split(state: &mut LevelEditorState) -> Result<(), String> {
     let target = target::selected(state)
         .into_iter()
         .next()
         .ok_or_else(|| t!("Geometry.Needs.Object").to_string())?;
-    let vertices = target.shape.vertices();
-    let extent = |axis: usize| {
-        let values = vertices.values().map(|p| p[axis]);
-        values.clone().fold(f32::MIN, f32::max) - values.fold(f32::MAX, f32::min)
-    };
-    let axis = (0..3)
-        .max_by(|&a, &b| extent(a).total_cmp(&extent(b)))
-        .unwrap_or(0);
-    let mut centres: Vec<_> = target
-        .shape
-        .faces()
-        .iter()
-        .map(|(&id, f)| {
-            let sum: f32 = f.outline.iter().map(|v| vertices[v][axis]).sum();
-            (sum / f.outline.len() as f32, id)
-        })
-        .collect();
-    centres.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let half: Vec<_> = centres[centres.len() / 2..].iter().map(|c| c.1).collect();
-    take_out(state, &target, &half, &t!("Geometry.Command.split"))?;
+    combine::split(state, &target, true)?;
     state.geometry_mut().selection.clear();
     Ok(())
 }

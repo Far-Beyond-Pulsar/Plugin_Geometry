@@ -210,7 +210,9 @@ pub fn finish(state: &mut LevelEditorState) {
             Some((d.target.id.clone(), component))
         })
         .collect();
-    crate::commands::write_components(state, "move", changed, Vec::new());
+    if let Err(error) = crate::commands::write_components(state, "move", changed, Vec::new()) {
+        state.geometry_mut().message = Some(error);
+    }
     crate::commands::prune_selection(state);
 }
 

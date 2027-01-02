@@ -5,8 +5,8 @@ use engine_backend::subsystems::render::helio_renderer::SceneInteraction;
 use std::sync::Arc;
 
 use geometry_component::GeometryComponent;
-use geometry_kernel::{Opening, Operation, Placement, Primitive, Shape, cut_opening, steps_for};
-use glam::{DMat3, DVec2, DVec3};
+use geometry_kernel::{Opening, Operation, Primitive, steps_for};
+use glam::{DVec2, DVec3};
 use gpui::{AppContext as _, MouseButton};
 use rust_i18n::t;
 use ui_level_editor::{
@@ -535,7 +535,9 @@ impl GeometryMode {
                 ));
             }
         }
-        commands::write_components(state, "copy", Vec::new(), add);
+        if let Err(error) = commands::write_components(state, "copy", Vec::new(), add) {
+            state.geometry_mut().message = Some(error);
+        }
     }
 
     fn commit_box(&self, state: &mut LevelEditorState) {
@@ -668,34 +670,22 @@ impl GeometryMode {
         };
         let player = tool.player;
         let targets = target::all(state);
-        let shapes: Vec<(&Shape, Placement)> = targets
-            .iter()
-            .map(|t| {
-                let rotation = DMat3::from_cols(
-                    t.matrix.x_axis.truncate().normalize_or_zero(),
-                    t.matrix.y_axis.truncate().normalize_or_zero(),
-                    t.matrix.z_axis.truncate().normalize_or_zero(),
-                );
-                (
-                    &*t.shape,
-                    Placement {
-                        rotation: rotation.to_cols_array_2d(),
-                        origin: t.matrix.w_axis.truncate().to_array(),
-                    },
-                )
-            })
-            .collect();
-        match cut_opening(&shapes, &opening) {
+        match target::cut(&targets, &opening) {
             Ok(cut) => {
-                let writes: Vec<(String, GeometryComponent)> = targets
-                    .iter()
-                    .zip(cut)
-                    .filter(|(t, shape)| !t.locked && *shape != *t.shape)
-                    .filter_map(|(t, shape)| {
+                let writes: Vec<(String, GeometryComponent)> = cut
+                    .into_iter()
+                    .filter_map(|(i, shape)| {
+                        let t = &targets[i];
+                        if t.locked {
+                            return None;
+                        }
                         Some((t.id.clone(), target::with_shape(&t.component, &shape).ok()?))
                     })
                     .collect();
-                commands::write_components(state, "opening", writes, Vec::new());
+                if let Err(error) = commands::write_components(state, "opening", writes, Vec::new())
+                {
+                    state.geometry_mut().message = Some(error);
+                }
                 // The sill is measured from the bottom of the wall drawn on.
                 let bottom = tool.draft.face.as_ref().and_then(|(id, face, _)| {
                     let target = targets.iter().find(|t| &t.id == id)?;
