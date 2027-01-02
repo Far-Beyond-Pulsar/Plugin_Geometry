@@ -5,6 +5,10 @@ edition = "2024"
 publish = false
 description = "Geometry (pulsar.geometry): the Geometry component -- a saved level shape and the mesh and collider it builds in a generated part of its object."
 
+[package.metadata.cargo-shear]
+# Named only to turn on a feature.
+ignored = ["engine_backend"]
+
 [lib]
 name = "geometry_component"
 
